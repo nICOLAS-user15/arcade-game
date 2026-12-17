@@ -2,7 +2,7 @@
 
 A Pac-Man tribute built with HTML5 Canvas and vanilla JavaScript. It runs on desktop and mobile and installs as an offline-capable PWA.
 
-<strong><a href="https://nicolas-user15.github.io/arcade-game/" target="_blank" rel="noopener noreferrer">Play online</a></strong>
+<strong><a href="https://nicolas-user15.github.io/arcade-game/" target="_blank" rel="noopener noreferrer">PLAY ONLINE</a></strong>
 
 ## Features
 
