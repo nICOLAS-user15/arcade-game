@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DICT, LANGUAGES, DEFAULT_LANG, t, setLang, getLang, formatNumber, isSupported } from '../src/i18n.js';
+import { DICT, LANGUAGES, DEFAULT_LANG, t, setLang, getLang, formatNumber, isSupported, detectLang } from '../src/i18n.js';
 import { PHASES } from '../src/config.js';
 
 const placeholders = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
@@ -68,6 +68,14 @@ test('switching language changes output and unsupported codes fall back to Engli
   }
   setLang('en');
   assert.deepEqual(Object.keys(LANGUAGES), ['en', 'pt', 'fr', 'es', 'ja']);
+});
+
+test('the browser language is used when the game speaks it', () => {
+  assert.equal(detectLang(['pt-BR', 'en-US']), 'pt');
+  assert.equal(detectLang(['de-DE', 'fr-CA', 'en']), 'fr', 'the first supported one');
+  assert.equal(detectLang(['de']), 'en');
+  assert.equal(detectLang([]), 'en');
+  assert.equal(detectLang([undefined]), 'en');
 });
 
 test('numbers are formatted for the active locale', () => {

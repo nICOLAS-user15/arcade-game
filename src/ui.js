@@ -108,7 +108,10 @@ export class MenuUI {
       this.refreshSetup();
       this.root.scrollTop = 0;
     }
-    if (focus) setTimeout(() => this.$(setup ? 'btnPlay' : 'btnGameMode').focus({ preventScroll: true }), 30);
+    if (focus) {
+      const first = setup ? 'btnPlay' : this.$('btnContinueRun').hidden ? 'btnGameMode' : 'btnContinueRun';
+      setTimeout(() => this.$(first).focus({ preventScroll: true }), 30);
+    }
   }
 
   hide() {
@@ -393,10 +396,17 @@ export class MenuUI {
     });
 
     // Home: "Play again" with the last setup, once at least one game was played
+    const run = storage.loadRun();
+    this.$('btnContinueRun').hidden = !run;
+    if (run) {
+      const where = t(run.endless ? 'result.where.level' : 'result.where.stage', { n: run.level });
+      this.$('continueRunText').textContent = [t(`mode.${run.mode}`), t(`diff.${run.difficulty}`), where, formatNumber(run.score)].join(' · ');
+    }
     const quick = this.$('btnQuickPlay');
     // Only after a game in this session: mode and difficulty reset when the game is reopened, so
     // "Play again" on a fresh launch would not repeat what was really played last
-    quick.hidden = !this.game.sessionGames;
+    // "Continue" takes its place while there is a saved run
+    quick.hidden = !this.game.sessionGames || !!run;
     this.$('quickPlayText').textContent = `${modeName} · ${diffName}`;
   }
 
@@ -429,6 +439,11 @@ export class MenuUI {
     $('btnScores').addEventListener('click', () => this.openScores());
     $('btnSettings').addEventListener('click', () => this.openSettings());
 
+    $('btnContinueRun').addEventListener('click', () => {
+      sound.init();
+      sound.click();
+      this.game.continueRun();
+    });
     $('btnQuickPlay').addEventListener('click', () => {
       sound.init();
       sound.click();
@@ -563,7 +578,7 @@ export class MenuUI {
             $('themePicker').querySelector('[aria-checked="true"]'),
             $('btnPlay')
           ]
-        : [$('btnGameMode'), $('btnQuickPlay'), $('btnHowTo'), $('btnScores'), $('btnSettings'), $('btnInstall')]
+        : [$('btnContinueRun'), $('btnGameMode'), $('btnQuickPlay'), $('btnHowTo'), $('btnScores'), $('btnSettings'), $('btnInstall')]
       ).filter((el) => el && !el.closest('[hidden]'));
       const i = rows.findIndex((el) => el === document.activeElement);
       if (i < 0) return;
@@ -602,6 +617,13 @@ export class MenuUI {
   }
 
   play() {
+    // A new game takes the place of the saved one: ask for a second press before throwing it away
+    if (this.app.storage.loadRun() && !(performance.now() < this.replaceUntil)) {
+      this.replaceUntil = performance.now() + 4000;
+      this.app.toast(t('toast.replaceRun'));
+      this.app.announce(t('toast.replaceRun'));
+      return;
+    }
     if (!this.app.storage.seen('tutorial')) {
       this.openHowTo({ thenPlay: true });
       return;

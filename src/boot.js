@@ -12,9 +12,15 @@
     var themes = { classic: 1, retro: 1, pastel: 1, minimal: 1 };
     var langs = { en: 'en', pt: 'pt-BR', fr: 'fr', es: 'es', ja: 'ja' };
     if (themes[s.theme] === 1) root.setAttribute('data-theme', s.theme);
-    if (Object.prototype.hasOwnProperty.call(langs, s.lang)) root.lang = langs[s.lang];
-    // Saves older than v4 get the D-pad switched back on once, so only a recent "Off" counts
-    if (s.dpad === 'off' && s.version >= 4) root.setAttribute('data-dpad', 'off');
+    var known = function (code) { return Object.prototype.hasOwnProperty.call(langs, code); };
+    var lang = s.lang;
+    // Never chosen: the first of the browser's languages the game speaks (detectLang in i18n.js)
+    for (var i = 0, list = navigator.languages || []; !known(lang) && i < list.length; i++) lang = list[i].slice(0, 2).toLowerCase();
+    if (known(lang)) root.lang = langs[lang];
+    // Same rules as loadSettings in storage.js and isMouseOnly in app.js
+    var mouseOnly = !navigator.maxTouchPoints && matchMedia('(hover: hover) and (pointer: fine)').matches;
+    var off = s.version >= 5 ? s.dpad === 'off' : mouseOnly || (s.version === 4 && s.dpad === 'off');
+    if (off) root.setAttribute('data-dpad', 'off');
     if (s.reduceMotion === true) root.setAttribute('data-motion', 'reduced');
   } catch (e) {
     /* storage blocked or corrupt: the defaults in index.html apply */

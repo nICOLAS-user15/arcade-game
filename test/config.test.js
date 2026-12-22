@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PHASES, PHASE_COUNT, COLS, ROWS, TILE, SPAWN, DIFFICULTIES, GHOST_DEFS,
-  levelParams, phaseForLevel, loopForLevel, countPellets, isPacmanWalkable, portalDestination
+  MIN_FRIGHT, FRUIT_EFFECTS, levelParams, phaseForLevel, loopForLevel, countPellets, isPacmanWalkable, portalDestination
 } from '../src/config.js';
 
 const VALID_TILES = new Set(Object.values(TILE));
@@ -152,14 +152,14 @@ test('level 1 on Normal reproduces the stage values untouched', () => {
 });
 
 test('Endless: every lap is harder but stays bounded and playable', () => {
-  const rampMax = 1.2;
+  const rampMax = 1.25;
   for (const d of Object.values(DIFFICULTIES)) {
     let prev = levelParams(1, d);
     for (let level = 2; level <= 80; level++) {
       const cur = levelParams(level, d);
       const same = (level - 1) % PHASE_COUNT === 0 ? null : prev; // compare within a lap only
       if (same) assert.ok(cur.ghostSpeed >= same.ghostSpeed, `level ${level}: ghosts never slow down within a lap`);
-      assert.ok(cur.frightenedDuration >= 1.5, 'power-ups never shorter than 1.5s');
+      assert.ok(cur.frightenedDuration >= MIN_FRIGHT, 'power-ups never disappear');
       assert.ok(cur.ghostSpeed <= PHASES[4].ghostSpeed * d.ghostSpeed * rampMax + 0.01, 'ghost speed is capped');
       assert.ok(cur.ghostReleases.every((t) => t >= 0 && Number.isFinite(t)));
       prev = cur;
@@ -183,12 +183,12 @@ test('difficultyFor: presets pass through, custom is built from the sliders and 
 });
 
 test('ghosts never outrun Pac-Man, at any difficulty, stage or Endless lap', async () => {
-  const { GHOST_SPEED_CAP, difficultyFor } = await import('../src/config.js');
+  const { GHOST_SPEED_CAP, GHOST_SPEED_LATE_CAP, difficultyFor } = await import('../src/config.js');
   const all = [...Object.values(DIFFICULTIES), difficultyFor({ difficulty: 'custom', customLives: 3, customSpeed: 140 })];
   for (const d of all) {
     for (let level = 1; level <= 80; level++) {
       const p = levelParams(level, d);
-      assert.ok(p.ghostSpeed <= p.pacmanSpeed * GHOST_SPEED_CAP + 1e-9,
+      assert.ok(p.ghostSpeed <= p.pacmanSpeed * (level <= PHASE_COUNT ? GHOST_SPEED_CAP : GHOST_SPEED_LATE_CAP) + 1e-3,
         `${d.id} level ${level}: ghosts ${p.ghostSpeed} vs Pac-Man ${p.pacmanSpeed}`);
     }
   }
@@ -228,5 +228,64 @@ test('Endless never gets easier than the last stage: ghost pressure stays at lea
     for (let level = PHASE_COUNT + 1; level <= 40; level++) {
       assert.ok(ratio(level) >= final - 0.02, `${d.id} level ${level}: ${ratio(level).toFixed(2)} vs stage 5 ${final.toFixed(2)}`);
     }
+  }
+});
+
+test('Endless keeps getting harder: no level is kinder than the one before, no lap a copy of the last', () => {
+  for (const d of Object.values(DIFFICULTIES)) {
+    const at = (level) => {
+      const p = levelParams(level, d);
+      return { ratio: p.ghostSpeed / p.pacmanSpeed, fright: p.frightenedDuration, scatter: p.waves[0][0], release: p.ghostReleases[3] };
+    };
+    for (let level = PHASE_COUNT + 1; level <= 100; level++) {
+      const [prev, cur] = [at(level - 1), at(level)];
+      const where = `${d.id} level ${level}`;
+      assert.ok(cur.fright <= prev.fright, `${where}: power-up ${prev.fright}s -> ${cur.fright}s`);
+      assert.ok(cur.scatter <= prev.scatter, `${where}: scatter`);
+      assert.ok(cur.release <= prev.release, `${where}: releases`);
+      assert.ok(cur.ratio >= prev.ratio - 0.001, `${where}: ghost speed`);
+    }
+    for (let lap = 1; lap < 15; lap++) {
+      const [a, b] = [at(lap * PHASE_COUNT + 1), at((lap + 1) * PHASE_COUNT + 1)];
+      assert.ok(b.fright < a.fright && b.scatter < a.scatter, `${d.id}: lap ${lap + 1} is harder than lap ${lap}`);
+    }
+  }
+});
+
+const isWall = (t) => t === TILE.WALL || t === TILE.VOID;
+
+test('every maze is really a different maze', () => {
+  for (let a = 0; a < PHASES.length; a++) {
+    for (let b = a + 1; b < PHASES.length; b++) {
+      let same = 0;
+      PHASES[a].map.forEach((row, r) => row.forEach((t, c) => { if (isWall(t) === isWall(PHASES[b].map[r][c])) same++; }));
+      const share = same / (ROWS * COLS);
+      assert.ok(share < 0.8, `${PHASES[a].id} and ${PHASES[b].id} are ${Math.round(share * 100)}% the same`);
+    }
+  }
+});
+
+for (const [i, phase] of PHASES.entries()) {
+  test(`stage ${i + 1} (${phase.id}): symmetric${i ? ', no dead ends, no open squares' : ''}`, () => {
+    const open = (c, r) => r >= 0 && r < ROWS && !isWall(phase.map[r][(c + COLS) % COLS]);
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        assert.equal(open(c, r), open(COLS - 1 - c, r), `(${c},${r}) is mirrored`);
+        const tile = phase.map[r][c];
+        if (i === 0) continue; // the classic maze keeps its corner pockets and the alcove above the ghost house
+        if (!open(c, r) || tile === TILE.HOUSE || tile === TILE.DOOR || tile === TILE.PORTAL) continue;
+        const exits = [open(c - 1, r), open(c + 1, r), open(c, r - 1), open(c, r + 1)].filter(Boolean).length;
+        assert.ok(exits >= 2, `dead end at (${c},${r})`);
+        assert.ok(!(c < COLS - 1 && open(c + 1, r) && open(c, r + 1) && open(c + 1, r + 1)), `open square at (${c},${r})`);
+      }
+    }
+  });
+}
+
+test('fruit powers: none on the first stage, only known ones after it', () => {
+  assert.deepEqual(PHASES[0].fruit.effects, []);
+  for (const phase of PHASES.slice(1)) {
+    assert.ok(phase.fruit.effects.length > 0, phase.id);
+    for (const id of phase.fruit.effects) assert.ok(FRUIT_EFFECTS[id]?.duration > 0, id);
   }
 });

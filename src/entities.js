@@ -35,6 +35,7 @@ const FRIGHTENED_SPEED = 0.6;
 const EATEN_SPEED = 1.8;
 const TUNNEL_SPEED = 0.55;
 const HOUSE_EXIT_SPEED = 2.8;
+const BOB = 2.5; // px a waiting ghost floats up and down: more would push it into the house walls
 
 const CENTER = (n) => n * TILE_SIZE + HALF;
 export const tileOf = (px) => Math.floor(px / TILE_SIZE);
@@ -73,7 +74,8 @@ export class Pacman {
     this.prevY = this.y;
     this.dir = DIRS.LEFT;
     this.nextDir = DIRS.LEFT;
-    this.speed = this.game.params.pacmanSpeed;
+    this.baseSpeed = this.game.params.pacmanSpeed;
+    this.speed = this.baseSpeed;
     this.radius = RADIUS;
     this.mouth = 0.2;
     this.mouthOpening = true;
@@ -285,6 +287,14 @@ export class Ghost {
     return this.name === 'Blinky' && !!this.game.elroy;
   }
 
+  /**
+   * Backing off to its corner. The corner portals do nothing for a scattering ghost: they sit exactly
+   * on the corners, so it would keep jumping to the opposite one and never leave Pac-Man alone.
+   */
+  get scattering() {
+    return this.state === 'CHASE' && this.game.ghostMode === 'scatter' && !this.elroy;
+  }
+
   step() {
     this.prevX = this.x;
     this.prevY = this.y;
@@ -294,7 +304,7 @@ export class Ghost {
 
     if (this.state === 'IN_HOUSE') {
       if (this.timer < this.releaseTime) {
-        this.y += Math.sin(this.timer * 4) * 0.35; // idle bobbing
+        this.y = CENTER(this.def.startRow) + Math.sin(this.timer * 4) * BOB; // idle bobbing around the middle of the house
         return;
       }
       this.state = 'EXITING';
@@ -329,7 +339,7 @@ export class Ghost {
 
     const entered = tileKey(col, row) !== this.lastTile;
     this.lastTile = tileKey(col, row);
-    if (entered && this.game.map[row][col] === TILE.PORTAL && this.game.onPortal(this)) {
+    if (entered && this.game.map[row][col] === TILE.PORTAL && !this.scattering && this.game.onPortal(this)) {
       // Pick a way out of the destination right away; the old tile's center no longer applies
       const c = tileOf(this.x);
       const r = tileOf(this.y);
@@ -419,7 +429,7 @@ export class Ghost {
   targetTile(col, row) {
     if (this.state === 'EATEN') return { x: SPAWN.ghostHouse.col, y: SPAWN.ghostHouse.row };
     // Scatter wave: back off to the home corner (Blinky in Elroy mode keeps chasing)
-    if (this.game.ghostMode === 'scatter' && !this.elroy) return this.def.corner;
+    if (this.scattering) return this.def.corner;
     const pac = this.game.pacman;
     const pc = tileOf(pac.x);
     const pr = tileOf(pac.y);
@@ -462,9 +472,9 @@ export class Ghost {
     if (this.state === 'CHASE') this.reverse();
   }
 
-  /** Scared ghosts flash white during the last two seconds as a warning. */
+  /** Scared ghosts flash white at the end of a power-up as a warning. */
   get flashing() {
-    return this.scared && this.frightenedTimer < 2 && Math.floor(this.frightenedTimer * 5) % 2 === 0;
+    return this.scared && this.frightenedTimer < (this.game.params.frightWarning ?? 2) && Math.floor(this.frightenedTimer * 5) % 2 === 0;
   }
 
   draw(ctx, alpha = 1) {

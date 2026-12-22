@@ -4,7 +4,7 @@
  * (private mode, blocked cookies, quota) and the game must keep working.
  */
 
-import { DIFFICULTIES, GAME_MODES, CUSTOM_LIMITS, PHASE_COUNT, difficultyFor } from './config.js';
+import { DIFFICULTIES, GAME_MODES, CUSTOM_LIMITS, PHASE_COUNT, MAX_LIVES, difficultyFor } from './config.js';
 import { isSupported, DEFAULT_LANG } from './i18n.js';
 import { THEMES, DEFAULT_THEME, CHARACTERS, DEFAULT_CHARACTER } from './themes.js';
 
@@ -16,19 +16,21 @@ export const DPAD_MODES = ['on', 'off'];
  * Bumped when a saved setting must be reset once.
  * v2: D-pad back to "auto" after the detection fix. v3: "auto" removed, the D-pad is on by default.
  * v4: the D-pad is switched back on once for everyone; vibration removed.
+ * v5: the D-pad starts off on computers without a touch screen, where it only made the board smaller.
  */
-export const SETTINGS_VERSION = 4;
+export const SETTINGS_VERSION = 5;
 
-export function defaultSettings(prefersReducedMotion = false) {
+/** `device`: what fits this player's device and browser until they choose for themselves. */
+export function defaultSettings(prefersReducedMotion = false, device = {}) {
   return {
     version: SETTINGS_VERSION,
-    lang: DEFAULT_LANG,
+    lang: isSupported(device.lang) ? device.lang : DEFAULT_LANG,
     sfx: true,
     music: true,
     sfxVolume: 100,
     musicVolume: 100,
     reduceMotion: prefersReducedMotion,
-    dpad: 'on',
+    dpad: device.dpad === 'off' ? 'off' : 'on',
     theme: DEFAULT_THEME,
     mode: 'campaign',
     difficulty: 'normal',
@@ -100,9 +102,9 @@ function cleanEntry(e) {
 }
 
 export class Storage {
-  constructor(backend = pickBackend(), { prefersReducedMotion = false } = {}) {
+  constructor(backend = pickBackend(), { prefersReducedMotion = false, device = {} } = {}) {
     this.backend = backend;
-    this.defaults = defaultSettings(prefersReducedMotion);
+    this.defaults = defaultSettings(prefersReducedMotion, device);
     this.migrateLegacy();
     this.migrateBoard();
   }
@@ -137,12 +139,12 @@ export class Storage {
       }
     }
     if (saved?.version !== SETTINGS_VERSION) {
-      // On by default: older saves get the D-pad back once; a later "Off" is respected
-      s.dpad = 'on';
+      // Older saves get this device's default once; an "Off" chosen since v4 is respected
+      s.dpad = saved?.version === 4 && saved.dpad === 'off' ? 'off' : this.defaults.dpad;
       s.version = SETTINGS_VERSION;
     }
     // Sanitize anything that could have been edited by hand
-    if (!isSupported(s.lang)) s.lang = DEFAULT_LANG;
+    if (!isSupported(s.lang)) s.lang = this.defaults.lang;
     if (!DPAD_MODES.includes(s.dpad)) s.dpad = 'on';
     if (!GAME_MODES[s.mode]) s.mode = 'campaign';
     if (!DIFFICULTIES[s.difficulty] && s.difficulty !== 'custom') s.difficulty = 'normal';
@@ -261,6 +263,50 @@ export class Storage {
     return /^-+$/.test(name) ? '' : name;
   }
 
+  // ---- the run in progress ---------------------------------------------
+
+  /** Saves the run (see Game.snapshot) so it can be continued later. There is only one slot. */
+  saveRun(run) {
+    this.write('run', run);
+  }
+
+  clearRun() {
+    try {
+      this.backend.removeItem(PREFIX + 'run');
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** The saved run with every field checked, or null when there is none (or it cannot be trusted). */
+  loadRun() {
+    const r = this.read('run', null);
+    if (!r || typeof r !== 'object') return null;
+    const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
+    const int = (v, min, max = Number.MAX_SAFE_INTEGER) => (Number.isSafeInteger(v) && v >= min && v <= max ? v : null);
+    const custom = r.difficulty === 'custom';
+    if (!own(GAME_MODES, r.mode) || !(custom || own(DIFFICULTIES, r.difficulty))) return null;
+    const run = {
+      mode: r.mode,
+      difficulty: r.difficulty,
+      customLives: r.customLives,
+      customSpeed: r.customSpeed,
+      endless: r.endless === true || GAME_MODES[r.mode].endless,
+      level: int(r.level, 1),
+      score: int(r.score, 1),
+      lives: int(r.lives, 1, MAX_LIVES),
+      extraLives: int(r.extraLives, 0),
+      nextLifeAt: int(r.nextLifeAt, 1),
+      storedBest: int(r.storedBest, 0)
+    };
+    if (Object.values(run).includes(null)) return null;
+    if (!run.endless && run.level > PHASE_COUNT) return null;
+    run.eaten = typeof r.eaten === 'string' && /^[01]*$/.test(r.eaten) ? r.eaten : '';
+    const e = r.boardEntry;
+    run.boardEntry = e && Number.isFinite(e.date) ? { date: e.date, name: cleanName(e.name) } : null;
+    return run;
+  }
+
   // ---- stats and onboarding -------------------------------------------
 
   stats() {
@@ -303,7 +349,7 @@ export class Storage {
 
   /** Erases scores, stats and onboarding progress but keeps the user's settings. */
   resetProgress() {
-    for (const key of ['scores', 'board', 'player', 'stats', 'seen', 'progress']) {
+    for (const key of ['scores', 'board', 'player', 'stats', 'seen', 'progress', 'run']) {
       try {
         this.backend.removeItem(PREFIX + key);
       } catch {

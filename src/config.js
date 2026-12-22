@@ -48,6 +48,16 @@ export const SCORE = Object.freeze({
   CUTSCENE_TAP: 100
 });
 
+/**
+ * What a bonus fruit does besides its points (see `fruit.effects` in PHASES). Durations in seconds.
+ * The cherry of the first stage has none, as in the arcade; the last stage's key has all three.
+ */
+export const FRUIT_EFFECTS = Object.freeze({
+  magnet: { duration: 7, color: '#ff8ad8', reach: 2 }, // pulls in pellets up to `reach` tiles away (not power pellets)
+  shield: { duration: 12, color: '#7df9ff', grace: 1.5 }, // absorbs one hit, then `grace` seconds of safety
+  speed: { duration: 6, color: '#ffe95e', factor: 1.2 } // Pac-Man moves faster
+});
+
 export const GAME_MODES = Object.freeze({
   campaign: { id: 'campaign', endless: false },
   endless: { id: 'endless', endless: true }
@@ -78,10 +88,12 @@ export const MAX_LIVES = 6;
  */
 export const GHOST_SPEED_KNEE = 0.85;
 export const GHOST_SPEED_CAP = 0.95;
+/** Endless raises the cap towards this, lap after lap: still slower than Pac-Man. */
+export const GHOST_SPEED_LATE_CAP = 0.99;
 
-export function capGhostSpeed(speed, pacmanSpeed) {
+export function capGhostSpeed(speed, pacmanSpeed, capShare = GHOST_SPEED_CAP) {
   const knee = pacmanSpeed * GHOST_SPEED_KNEE;
-  const cap = pacmanSpeed * GHOST_SPEED_CAP;
+  const cap = pacmanSpeed * capShare;
   if (speed <= knee) return speed;
   const room = cap - knee;
   return knee + room * (1 - Math.exp(-(speed - knee) / room));
@@ -141,7 +153,7 @@ export const PHASES = [
     pacmanSpeed: 2,
     frightenedDuration: 9,
     ghostReleases: [0, 2.5, 6, 10],
-    fruit: { kind: 'cherry', points: 100 },
+    fruit: { kind: 'cherry', points: 100, effects: [] },
     feature: { icon: 'tunnel' },
     tunnels: [{ row: 10, leftCol: 0, rightCol: 18 }],
     portals: [],
@@ -175,31 +187,31 @@ export const PHASES = [
     pacmanSpeed: 2.1,
     frightenedDuration: 7.5,
     ghostReleases: [0, 1.8, 4.5, 7.5],
-    fruit: { kind: 'strawberry', points: 300 },
+    fruit: { kind: 'strawberry', points: 300, effects: ['magnet'] },
     feature: { icon: 'tunnels' },
-    tunnels: [{ row: 10, leftCol: 0, rightCol: 18 }, { row: 4, leftCol: 0, rightCol: 18 }],
+    tunnels: [{ row: 4, leftCol: 0, rightCol: 18 }, { row: 12, leftCol: 0, rightCol: 18 }],
     portals: [],
     map: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-      [1, 3, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 3, 1],
-      [1, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1],
-      [1, 2, 1, 1, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 1, 1, 2, 1],
-      [0, 2, 2, 2, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 2, 2, 2, 0],
-      [1, 2, 1, 1, 2, 1, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 2, 1],
-      [1, 2, 2, 2, 2, 1, 2, 1, 1, 0, 1, 1, 2, 1, 2, 2, 2, 2, 1],
-      [1, 1, 1, 1, 2, 1, 2, 1, 0, 0, 0, 1, 2, 1, 2, 1, 1, 1, 1],
-      [9, 9, 9, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 4, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [0, 0, 0, 0, 2, 0, 0, 1, 5, 5, 5, 1, 0, 0, 2, 0, 0, 0, 0],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [9, 9, 9, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1],
-      [1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1],
-      [1, 3, 2, 1, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 1, 2, 3, 1],
-      [1, 1, 2, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1],
-      [1, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 2, 1],
-      [1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 3, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 3, 1, 1],
+      [1, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1],
+      [0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0],
+      [1, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 0, 1, 1, 4, 1, 1, 0, 1, 1, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 0, 1, 5, 5, 5, 1, 0, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 2, 1, 1],
+      [0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 0, 0],
+      [1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 1],
+      [1, 1, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1],
+      [1, 1, 2, 1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 3, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 3, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
     ]
   },
@@ -209,31 +221,31 @@ export const PHASES = [
     pacmanSpeed: 2.2,
     frightenedDuration: 6,
     ghostReleases: [0, 1.2, 3.2, 5.5],
-    fruit: { kind: 'orange', points: 500 },
+    fruit: { kind: 'orange', points: 500, effects: ['shield'] },
     feature: { icon: 'portal' },
     tunnels: [{ row: 10, leftCol: 0, rightCol: 18 }],
     portals: [{ r1: 1, c1: 1, r2: 19, c2: 17 }, { r1: 1, c1: 17, r2: 19, c2: 1 }],
     map: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-      [1, 6, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 6, 1],
-      [1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1],
-      [1, 2, 1, 1, 2, 1, 3, 1, 2, 1, 2, 1, 3, 1, 2, 1, 1, 2, 1],
+      [1, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 6, 1],
       [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1],
-      [1, 2, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 2, 1],
-      [1, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 2, 1],
-      [1, 1, 1, 1, 2, 1, 1, 1, 0, 0, 0, 1, 1, 1, 2, 1, 1, 1, 1],
-      [9, 9, 9, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 4, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [0, 0, 0, 0, 2, 0, 0, 1, 5, 5, 5, 1, 0, 0, 2, 0, 0, 0, 0],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [9, 9, 9, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1],
-      [1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1],
-      [1, 2, 2, 1, 2, 2, 3, 2, 2, 0, 2, 2, 3, 2, 2, 1, 2, 2, 1],
-      [1, 1, 2, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1],
-      [1, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 2, 1],
-      [1, 6, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 6, 1],
+      [1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1],
+      [1, 2, 2, 2, 2, 2, 2, 1, 2, 1, 2, 1, 2, 2, 2, 2, 2, 2, 1],
+      [1, 3, 1, 2, 1, 1, 2, 1, 2, 1, 2, 1, 2, 1, 1, 2, 1, 3, 1],
+      [1, 2, 1, 2, 2, 2, 2, 1, 2, 1, 2, 1, 2, 2, 2, 2, 1, 2, 1],
+      [1, 2, 1, 2, 1, 1, 2, 1, 2, 1, 2, 1, 2, 1, 1, 2, 1, 2, 1],
+      [1, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 1],
+      [1, 1, 1, 1, 1, 1, 0, 1, 1, 4, 1, 1, 0, 1, 1, 1, 1, 1, 1],
+      [0, 0, 2, 2, 2, 1, 0, 1, 5, 5, 5, 1, 0, 1, 2, 2, 2, 0, 0],
+      [1, 1, 2, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 2, 1, 1],
+      [1, 1, 2, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 1, 2, 1, 1],
+      [1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 2, 2, 2, 0, 2, 2, 2, 1, 1, 1, 2, 1, 1],
+      [1, 1, 3, 2, 2, 2, 2, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 1, 1],
+      [1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1],
+      [1, 6, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 6, 1],
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
     ]
   },
@@ -243,31 +255,31 @@ export const PHASES = [
     pacmanSpeed: 2.3,
     frightenedDuration: 5,
     ghostReleases: [0, 0.8, 2.2, 4],
-    fruit: { kind: 'apple', points: 700 },
+    fruit: { kind: 'apple', points: 700, effects: ['speed'] },
     feature: { icon: 'fortress' },
     tunnels: [{ row: 6, leftCol: 0, rightCol: 18 }, { row: 14, leftCol: 0, rightCol: 18 }],
     portals: [],
     map: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-      [1, 3, 2, 2, 2, 2, 2, 1, 2, 1, 2, 1, 2, 2, 2, 2, 2, 3, 1],
-      [1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1],
-      [1, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1],
-      [1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1],
-      [1, 2, 2, 2, 2, 2, 2, 1, 2, 1, 2, 1, 2, 2, 2, 2, 2, 2, 1],
-      [0, 2, 1, 1, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 1, 1, 2, 0],
-      [1, 2, 1, 1, 2, 1, 1, 1, 0, 0, 0, 1, 1, 1, 2, 1, 1, 2, 1],
-      [9, 9, 9, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 4, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [1, 1, 1, 1, 2, 0, 0, 1, 5, 5, 5, 1, 0, 0, 2, 1, 1, 1, 1],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [9, 9, 9, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [0, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 0],
-      [1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1],
-      [1, 3, 2, 1, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 1, 2, 3, 1],
-      [1, 1, 2, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1],
-      [1, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 2, 1],
-      [1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1],
+      [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 3, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 3, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 2, 1, 1, 1, 1, 1, 2, 1, 1, 1, 2, 1, 1],
+      [0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0],
+      [1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 2, 1, 0, 1, 1, 4, 1, 1, 0, 1, 2, 1, 2, 1, 1],
+      [1, 1, 2, 1, 2, 1, 0, 1, 5, 5, 5, 1, 0, 1, 2, 1, 2, 1, 1],
+      [1, 1, 2, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1],
+      [0, 0, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0],
+      [1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1],
+      [1, 2, 2, 2, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 2, 2, 2, 1],
+      [1, 3, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 3, 1],
+      [1, 2, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 1, 1, 2, 1, 1, 2, 1],
+      [1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1],
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
     ]
   },
@@ -277,31 +289,31 @@ export const PHASES = [
     pacmanSpeed: 2.4,
     frightenedDuration: 4,
     ghostReleases: [0, 0.5, 1.5, 2.5],
-    fruit: { kind: 'key', points: 1000 },
+    fruit: { kind: 'key', points: 1000, effects: ['magnet', 'shield', 'speed'] },
     feature: { icon: 'bolt' },
     tunnels: [{ row: 10, leftCol: 0, rightCol: 18 }],
     portals: [{ r1: 1, c1: 1, r2: 19, c2: 17 }, { r1: 1, c1: 17, r2: 19, c2: 1 }],
     map: [
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-      [1, 6, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 6, 1],
-      [1, 2, 1, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 1, 2, 1],
-      [1, 2, 1, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 1, 2, 1],
-      [1, 2, 2, 2, 2, 1, 2, 1, 1, 3, 1, 1, 2, 1, 2, 2, 2, 2, 1],
-      [1, 2, 1, 1, 2, 1, 2, 2, 2, 2, 2, 2, 2, 1, 2, 1, 1, 2, 1],
-      [1, 2, 2, 2, 2, 1, 2, 1, 1, 0, 1, 1, 2, 1, 2, 2, 2, 2, 1],
-      [1, 1, 1, 1, 2, 1, 2, 1, 0, 0, 0, 1, 2, 1, 2, 1, 1, 1, 1],
-      [9, 9, 9, 1, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 4, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [0, 0, 0, 0, 2, 0, 0, 1, 5, 5, 5, 1, 0, 0, 2, 0, 0, 0, 0],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [9, 9, 9, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 9, 9, 9],
-      [1, 1, 1, 1, 2, 1, 0, 1, 1, 1, 1, 1, 0, 1, 2, 1, 1, 1, 1],
-      [1, 2, 2, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 2, 2, 1],
-      [1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1],
-      [1, 3, 2, 1, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 1, 2, 3, 1],
-      [1, 1, 2, 1, 2, 1, 2, 1, 1, 1, 1, 1, 2, 1, 2, 1, 2, 1, 1],
-      [1, 2, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 1, 2, 2, 2, 2, 1],
-      [1, 6, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 6, 1],
+      [1, 6, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 6, 1],
+      [1, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 2, 1, 1],
+      [1, 1, 3, 1, 1, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1, 1, 3, 1, 1],
+      [1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 1, 2, 1, 1],
+      [1, 1, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 1, 1],
+      [1, 1, 2, 1, 1, 1, 0, 1, 1, 4, 1, 1, 0, 1, 1, 1, 2, 1, 1],
+      [0, 0, 2, 2, 2, 2, 0, 1, 5, 5, 5, 1, 0, 2, 2, 2, 2, 0, 0],
+      [1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1],
+      [1, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 1],
+      [1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1],
+      [1, 2, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1, 2, 1],
+      [1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 2, 1, 2, 1],
+      [1, 2, 1, 2, 2, 2, 2, 2, 2, 0, 2, 2, 2, 2, 2, 2, 1, 2, 1],
+      [1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 2, 1],
+      [1, 2, 2, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 1],
+      [1, 6, 1, 1, 1, 2, 2, 2, 2, 3, 2, 2, 2, 2, 1, 1, 1, 6, 1],
       [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
     ]
   }
@@ -319,38 +331,48 @@ export function loopForLevel(level) {
   return Math.floor((level - 1) / PHASE_COUNT);
 }
 
-/**
- * Speeds and timers for a level. In Endless the stages repeat with ghosts that get
- * gradually faster (capped, so the game stays playable), shorter power-ups and
- * faster ghost-house releases.
- */
 /** Ghost speed relative to Pac-Man on the last stage: the floor for every Endless lap. */
 const FINAL_STAGE_RATIO = PHASES[PHASES.length - 1].ghostSpeed / PHASES[PHASES.length - 1].pacmanSpeed;
 
+/** 1 on the first lap, then closer to `floor` on every Endless lap, without ever quite reaching it. */
+const lapDecay = (loop, rate, floor = 0) => floor + (1 - floor) * rate ** loop;
+
+/** Power-ups shrink towards this many seconds in Endless, but never below it. */
+export const MIN_FRIGHT = 1;
+
+/**
+ * Speeds and timers for a level. In Endless the stages repeat, and every lap is harder than the one
+ * before it, however far the run goes: the curves flatten out but never stop. From the second lap on,
+ * no value is ever kinder than on the last stage, so coming back to the early mazes is not a rest.
+ */
 export function levelParams(level, difficulty = DIFFICULTIES.normal) {
   const phase = phaseForLevel(level);
   const loop = loopForLevel(level);
-  const ghostRamp = Math.min(1.2, 1 + loop * 0.05);
-  const frightRamp = Math.max(0.4, 1 - loop * 0.12);
+  const last = PHASES[PHASES.length - 1];
+  const ghostRamp = 2 - lapDecay(loop, 0.8, 0.75); // 1 -> 1.25
+  const cap = GHOST_SPEED_CAP + (GHOST_SPEED_LATE_CAP - GHOST_SPEED_CAP) * (1 - lapDecay(loop, 0.9));
+  const baseFright = Math.min(phase.frightenedDuration, loop > 0 ? last.frightenedDuration : Infinity) * difficulty.fright;
+  const fright = Math.max(MIN_FRIGHT, MIN_FRIGHT + (baseFright - MIN_FRIGHT) * lapDecay(loop, 0.84));
   // Scatter breaks get shorter with harder difficulties and with every Endless lap
-  const scatterScale = (difficulty.scatter ?? 1) * Math.max(0.4, 1 - loop * 0.15);
+  const scatterScale = (difficulty.scatter ?? 1) * lapDecay(loop, 0.84, 0.15);
   // Ghost pressure is relative to Pac-Man. Endless laps restart on the early mazes, but must never
   // feel easier than the last stage: from the second lap on, the ratio never drops below stage 5's.
   const stageRatio = phase.ghostSpeed / phase.pacmanSpeed;
   const ratio = loop > 0 ? Math.max(stageRatio, FINAL_STAGE_RATIO) : stageRatio;
   return {
     pacmanSpeed: phase.pacmanSpeed,
-    ghostSpeed: round2(capGhostSpeed(phase.pacmanSpeed * ratio * difficulty.ghostSpeed * ghostRamp, phase.pacmanSpeed)),
-    waves: BASE_WAVES.map(([scatter, chase]) => [round2(scatter * scatterScale), chase]),
-    frightenedDuration: Math.max(1.5, round2(phase.frightenedDuration * difficulty.fright * frightRamp)),
-    ghostReleases: phase.ghostReleases.map((t) => round2((t * difficulty.release) / ghostRamp)),
+    ghostSpeed: round3(capGhostSpeed(phase.pacmanSpeed * ratio * difficulty.ghostSpeed * ghostRamp, phase.pacmanSpeed, cap)),
+    waves: BASE_WAVES.map(([scatter, chase]) => [round3(scatter * scatterScale), chase]),
+    frightenedDuration: round3(fright),
+    frightWarning: round3(Math.min(2, fright * 0.4)), // ghosts flash for this long before recovering
+    ghostReleases: phase.ghostReleases.map((t, i) => round3(((loop > 0 ? Math.min(t, last.ghostReleases[i]) : t) * difficulty.release) / ghostRamp)),
     fruitPoints: phase.fruit.points * (1 + loop),
     loop
   };
 }
 
-function round2(n) {
-  return Math.round(n * 100) / 100;
+function round3(n) {
+  return Math.round(n * 1000) / 1000;
 }
 
 /** Where a portal at (col,row) leads, or null if that tile is not a portal endpoint. */

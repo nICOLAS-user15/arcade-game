@@ -67,6 +67,11 @@
 
        <!-- Home: only the main entry points -->
        <div id="menuHome" class="menu-options">
+        <button type="button" id="btnContinueRun" class="btn-ghost block quick-play" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg>
+          <span class="qp-text"><span data-i18n="menu.continue">Continue</span><small id="continueRunText"></small></span>
+        </button>
+
         <button id="btnGameMode" type="button" class="btn-primary">
           <span data-i18n="menu.gameMode">GAME MODE</span>
         </button>
@@ -371,7 +376,7 @@
           <ul class="ghost-list">
             <li><canvas class="sprite" data-sprite="Blinky" width="48" height="48" aria-hidden="true"></canvas><span><b class="g-blinky">Blinky</b><small data-i18n="ghost.blinky">Chases you head-on.</small></span></li>
             <li><canvas class="sprite" data-sprite="Pinky" width="48" height="48" aria-hidden="true"></canvas><span><b class="g-pinky">Pinky</b><small data-i18n="ghost.pinky">Ambusher: aims 4 tiles ahead of you.</small></span></li>
-            <li><canvas class="sprite" data-sprite="Inky" width="48" height="48" aria-hidden="true"></canvas><span><b class="g-inky">Inky</b><small data-i18n="ghost.inky">Flanker: aims 2 tiles ahead of you.</small></span></li>
+            <li><canvas class="sprite" data-sprite="Inky" width="48" height="48" aria-hidden="true"></canvas><span><b class="g-inky">Inky</b><small data-i18n="ghost.inky">Flanker: teams up with Blinky to trap you from the other side.</small></span></li>
             <li><canvas class="sprite" data-sprite="Clyde" width="48" height="48" aria-hidden="true"></canvas><span><b class="g-clyde">Clyde</b><small data-i18n="ghost.clyde">Shy: chases from afar, flees to his corner when close.</small></span></li>
           </ul>
         </section>
@@ -381,6 +386,7 @@
           <ul class="tips">
             <li><span class="tip-icon" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-tunnel"/></svg></span><span data-i18n="howto.tip.tunnel">Side tunnels wrap you to the other edge. Ghosts slow down inside them.</span></li>
             <li><span class="tip-icon" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-portal"/></svg></span><span data-i18n="howto.tip.portal">From stage 3, corner portals teleport you diagonally across the maze.</span></li>
+            <li><span class="tip-icon" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-bolt"/></svg></span><span data-i18n="howto.tip.fruit">From stage 2, fruit also gives a power: magnet, shield or speed.</span></li>
             <li><span class="tip-icon" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-reverse"/></svg></span><span data-i18n="howto.tip.reverse">You can reverse instantly in any corridor. Use it to dodge.</span></li>
             <li><span class="tip-icon" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-infinity"/></svg></span><span data-i18n="howto.tip.endless">Endless mode repeats the stages, each lap a little faster.</span></li>
           </ul>
@@ -511,7 +517,7 @@
         </details>
 
         <div class="setting danger-zone">
-          <span class="setting-text"><b data-i18n="settings.reset">Reset progress</b><small data-i18n="settings.reset.hint">Erases scores and tutorial progress</small></span>
+          <span class="setting-text"><b data-i18n="settings.reset">Reset progress</b><small data-i18n="settings.reset.hint">Erases scores, the saved game and tutorial progress</small></span>
           <button type="button" id="btnReset" class="btn-ghost danger" data-i18n="settings.reset.btn">Reset</button>
         </div>
       </div>
