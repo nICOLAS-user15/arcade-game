@@ -13,6 +13,13 @@ const KEY_DIRS = {
   ArrowRight: DIRS.RIGHT, KeyD: DIRS.RIGHT
 };
 
+/** The way the stick is mostly pointing, or null near its center. */
+export function stickDirection(x, y) {
+  if (Math.max(Math.abs(x), Math.abs(y)) <= 0.5) return null;
+  if (Math.abs(x) >= Math.abs(y)) return x > 0 ? DIRS.RIGHT : DIRS.LEFT;
+  return y > 0 ? DIRS.DOWN : DIRS.UP;
+}
+
 export class Input {
   constructor(game) {
     this.game = game;
@@ -277,6 +284,43 @@ export class Input {
 
   // ------------------------------------------------------------ gamepad
 
+  /**
+   * Menus with the pad: up/down walk through the controls, left/right change the focused option or
+   * slider, A presses and B goes back. Works on whatever `root` shows, so new controls need no wiring.
+   */
+  menuPad(root, { dir, press, back, dialog }) {
+    if (back) {
+      if (dialog) dialog.close();
+      else if (this.game.menu?.view === 'setup') this.game.menu.showView('home');
+      return;
+    }
+    if (!dir && !press) return;
+    const list = [...root.querySelectorAll('button, input, summary, a[href]')]
+      .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+    if (!list.length) return;
+    const i = list.indexOf(document.activeElement);
+    const focus = (n) => list[(n + list.length) % list.length].focus({ focusVisible: true });
+    if (i < 0) {
+      focus(0);
+      return;
+    }
+    const el = list[i];
+    if (press) {
+      el.click();
+      return;
+    }
+    const step = dir === DIRS.UP || dir === DIRS.LEFT ? -1 : 1;
+    const sideways = dir === DIRS.LEFT || dir === DIRS.RIGHT;
+    if (sideways && el.type === 'range') {
+      if (step > 0) el.stepUp();
+      else el.stepDown();
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (sideways && el.getAttribute('role') === 'radio') {
+      // The group's own arrow-key handling moves the selection (bindRadioGroup in ui.js)
+      el.dispatchEvent(new KeyboardEvent('keydown', { code: step > 0 ? 'ArrowRight' : 'ArrowLeft', bubbles: true, cancelable: true }));
+    } else focus(i + step);
+  }
+
   pollGamepad() {
     if (!navigator.getGamepads) return;
     let pad = null;
@@ -288,14 +332,13 @@ export class Input {
     if (!pad) return;
     const g = this.game;
     const btn = (i) => !!(pad.buttons[i] && pad.buttons[i].pressed);
-    const ax = pad.axes[0] || 0;
-    const ay = pad.axes[1] || 0;
 
     let dir = null;
-    if (btn(12) || ay < -0.5) dir = DIRS.UP;
-    else if (btn(13) || ay > 0.5) dir = DIRS.DOWN;
-    else if (btn(14) || ax < -0.5) dir = DIRS.LEFT;
-    else if (btn(15) || ax > 0.5) dir = DIRS.RIGHT;
+    if (btn(12)) dir = DIRS.UP;
+    else if (btn(13)) dir = DIRS.DOWN;
+    else if (btn(14)) dir = DIRS.LEFT;
+    else if (btn(15)) dir = DIRS.RIGHT;
+    else dir = stickDirection(pad.axes[0] || 0, pad.axes[1] || 0);
     const newDir = dir && dir !== this.padDir;
     this.padDir = dir;
 
@@ -308,8 +351,12 @@ export class Input {
     const start = pressed(9);
     const a = pressed(0);
     const b = pressed(1);
-    // Settings (or any dialog) opened from the pause menu owns the input: nothing reaches the game
-    if (g.screen !== 'game' || this.dialogOpen) return;
+    // The menu, and any dialog (even one opened from the pause menu), own the input: nothing reaches the game
+    const dialog = [...document.querySelectorAll('dialog[open]')].pop();
+    if (dialog || g.screen !== 'game') {
+      this.menuPad(dialog || g.$('menu'), { dir: newDir ? dir : null, press: a || (start && !dialog), back: b, dialog });
+      return;
+    }
 
     if (g.overlayOpen) {
       // Modals: the pad moves between their buttons, A presses, B backs out

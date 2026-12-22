@@ -103,15 +103,15 @@ test('side tunnels wrap Pac-Man to the other edge', () => {
 test('corner portals teleport Pac-Man (stage 3)', () => {
   const g = makeGame(2);
   const p = PHASES[2].portals[0];
-  g.pacman.x = (p.c1 + 1) * TILE_SIZE + TILE_SIZE / 2;
-  g.pacman.y = p.r1 * TILE_SIZE + TILE_SIZE / 2;
-  g.pacman.dir = DIRS.LEFT;
+  g.pacman.x = p.c1 * TILE_SIZE + TILE_SIZE / 2;
+  g.pacman.y = (p.r1 + 1) * TILE_SIZE + TILE_SIZE / 2;
+  g.pacman.dir = DIRS.UP;
   g.pacman.nextDir = null;
   for (let i = 0; i < 30; i++) g.pacman.step();
   assert.ok(g.portalJumps >= 1, 'a portal jump happened');
 });
 
-for (const [stage, dir, from] of [[2, 'LEFT', [3, 1]], [2, 'RIGHT', [15, 1]], [4, 'LEFT', [3, 1]], [4, 'RIGHT', [15, 1]]]) {
+for (const [stage, dir, from] of [[2, 'LEFT', [3, 19]], [2, 'RIGHT', [15, 19]], [4, 'LEFT', [3, 1]], [4, 'RIGHT', [15, 1]]]) {
   test(`stage ${stage + 1}: entering a portal sideways teleports once and walks out of the pocket (${dir})`, () => {
     const g = makeGame(stage);
     const p = g.pacman;
@@ -121,7 +121,8 @@ for (const [stage, dir, from] of [[2, 'LEFT', [3, 1]], [2, 'RIGHT', [15, 1]], [4
     p.nextDir = null;
     for (let i = 0; i < 60 * 4; i++) p.step();
     assert.equal(g.portalJumps, 1, 'no ping-pong between the two corners');
-    assert.ok(tileOf(p.y) < ROWS - 2, `Pac-Man walked up out of the bottom pocket (row ${tileOf(p.y)})`);
+    assert.notEqual(g.map[tileOf(p.y)][tileOf(p.x)], TILE.PORTAL, 'Pac-Man walked out of the pocket');
+    assert.ok(Math.abs(tileOf(p.y) - from[1]) > 1, `on the other side of the board (row ${tileOf(p.y)})`);
   });
 }
 
@@ -132,7 +133,7 @@ test('standing still on a portal never teleports again', () => {
   p.x = portal.c2 * TILE_SIZE + TILE_SIZE / 2;
   p.y = portal.r2 * TILE_SIZE + TILE_SIZE / 2;
   p.lastTile = portal.r2 * COLS + portal.c2;
-  p.dir = DIRS.LEFT; // a wall: Pac-Man stays on the portal tile
+  p.dir = DIRS.DOWN; // a wall: Pac-Man stays on the portal tile
   p.nextDir = null;
   for (let i = 0; i < 60 * 5; i++) p.step();
   assert.equal(g.portalJumps, 0);
@@ -142,21 +143,21 @@ test('ghosts go through portals and leave the destination instead of snapping ba
   const g = makeGame(2);
   const blinky = g.ghosts[0];
   blinky.state = 'CHASE';
-  blinky.x = 3 * TILE_SIZE + TILE_SIZE / 2;
-  blinky.y = 1 * TILE_SIZE + TILE_SIZE / 2;
+  blinky.x = 2 * TILE_SIZE + TILE_SIZE / 2; // one step away, past the last junction
+  blinky.y = 19 * TILE_SIZE + TILE_SIZE / 2;
   blinky.dir = DIRS.LEFT;
-  blinky.lastTurnCol = 3;
-  blinky.lastTurnRow = 1;
-  g.pacman.x = 17 * TILE_SIZE + TILE_SIZE / 2; // lure him across the board
-  g.pacman.y = 15 * TILE_SIZE + TILE_SIZE / 2;
+  blinky.lastTurnCol = 2;
+  blinky.lastTurnRow = 19;
+  g.pacman.x = 1 * TILE_SIZE + TILE_SIZE / 2; // lure him across the board
+  g.pacman.y = 5 * TILE_SIZE + TILE_SIZE / 2;
   let jumpedAt = -1;
   for (let i = 0; i < 120; i++) {
     blinky.step();
     if (g.ghostJumps && jumpedAt < 0) jumpedAt = i;
-    if (jumpedAt >= 0) assert.ok(tileOf(blinky.y) > 10, `step ${i}: Blinky snapped back to row ${tileOf(blinky.y)}`);
+    if (jumpedAt >= 0) assert.ok(tileOf(blinky.y) < 10, `step ${i}: Blinky snapped back to row ${tileOf(blinky.y)}`);
   }
   assert.equal(g.ghostJumps, 1);
-  assert.ok(tileOf(blinky.y) < ROWS - 2, 'left the pocket around the destination portal');
+  assert.ok(tileOf(blinky.y) > 1, 'left the pocket around the destination portal');
 });
 
 test('simulation speed is independent of frame rate: movement per step is constant', () => {
@@ -311,6 +312,7 @@ test('scatter waves send each ghost to its own corner; chase waves target Pac-Ma
   pac.x = 5 * TILE_SIZE + TILE_SIZE / 2;
   pac.y = 4 * TILE_SIZE + TILE_SIZE / 2;
   g.ghostMode = 'scatter';
+  g.ghosts.forEach((gh) => (gh.state = 'CHASE')); // all of them out of the house
   g.ghosts.forEach((gh, i) => assert.deepEqual(gh.targetTile(1, 1), GHOST_DEFS[i].corner, `${gh.name} scatters home`));
   g.ghostMode = 'chase';
   assert.deepEqual(g.ghosts[0].targetTile(1, 1), { x: 5, y: 4 });
@@ -499,3 +501,53 @@ test('a turn tapped on the touch D-pad or swiped waits for the next opening, how
   for (let i = 0; i < Math.ceil(TURN_BUFFER / STEP) * 2; i++) p.expireQueuedTurn();
   assert.equal(p.nextDir, null, 'a key press afterwards expires as usual');
 });
+
+test('ghosts waiting in the house float around its middle, never into its walls', () => {
+  const g = makeGame(0);
+  const clyde = g.ghosts[3];
+  const middle = clyde.y;
+  let low = 0;
+  let high = 0;
+  while (clyde.timer < clyde.releaseTime - 0.1) {
+    clyde.step();
+    low = Math.min(low, clyde.y - middle);
+    high = Math.max(high, clyde.y - middle);
+  }
+  assert.ok(high > 1 && high <= 3, `down ${high}`);
+  assert.ok(low < -1 && low >= -3, `up ${low}`);
+});
+
+for (const [i, phase] of PHASES.entries()) {
+  test(`stage ${i + 1}: scattering ghosts stay around their own corner and ignore portals`, () => {
+    const g = makeGame(i);
+    g.ghostMode = 'scatter';
+    for (const ghost of g.ghosts) {
+      Object.assign(ghost, { state: 'CHASE', x: 9.5 * TILE_SIZE, y: 8.5 * TILE_SIZE });
+      for (let s = 0; s < 60 * 10; s++) ghost.step(); // time to get there
+      let near = 0;
+      for (let s = 0; s < 60 * 30; s++) {
+        ghost.step();
+        if (Math.hypot(tileOf(ghost.x) - ghost.def.corner.x, tileOf(ghost.y) - ghost.def.corner.y) <= 11) near++;
+      }
+      assert.ok(near > 60 * 30 * 0.6, `${phase.id} ${ghost.name}: near its corner ${Math.round(near / 18)}% of the time`);
+    }
+    assert.equal(g.ghostJumps, undefined, 'no teleports');
+  });
+
+  test(`stage ${i + 1}: the eyes of an eaten ghost get home from every tile`, () => {
+    const g = makeGame(i);
+    const [ghost] = g.ghosts;
+    phase.map.forEach((row, r) => row.forEach((tile, c) => {
+      if ([TILE.WALL, TILE.VOID, TILE.DOOR, TILE.HOUSE].includes(tile)) return;
+      for (const dir of DIR_LIST) {
+        ghost.reset();
+        ghost.state = 'EATEN';
+        if (!ghost.canEnter(c + dir.x, r + dir.y)) continue;
+        Object.assign(ghost, { x: (c + 0.5) * TILE_SIZE, y: (r + 0.5) * TILE_SIZE, dir, lastTile: r * COLS + c });
+        let steps = 0;
+        while (ghost.state === 'EATEN' && steps < 60 * 8) { ghost.step(); steps++; }
+        assert.equal(ghost.state, 'CHASE', `from (${c},${r}) heading ${dir.name}`);
+      }
+    }));
+  });
+}

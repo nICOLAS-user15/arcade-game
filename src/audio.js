@@ -243,6 +243,12 @@ export class SoundController {
     this.noiseSweep({ from: 6000, to: 12000, dur: 0.2, vol: 0.03, type: 'highpass' });
   }
 
+  /** The shield took a hit: glass breaking over a falling tone. */
+  shieldBreak() {
+    this.tone({ type: 'square', freq: 1400, freqEnd: 260, dur: 0.22, vol: 0.12 });
+    this.noiseSweep({ from: 9000, to: 2500, dur: 0.3, vol: 0.1, type: 'highpass' });
+  }
+
   teleport() {
     this.tone({ type: 'sine', freq: 800, freqEnd: 200, dur: 0.18, vol: 0.18 });
     this.tone({ type: 'sine', freq: 200, freqEnd: 900, start: 0.18, dur: 0.14, vol: 0.18 });

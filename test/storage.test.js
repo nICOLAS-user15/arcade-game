@@ -61,6 +61,42 @@ test('the D-pad is on by default and older saves get it back on once', () => {
   assert.equal(new Storage(backend).loadSettings().dpad, 'off', 'an "Off" chosen after that is respected');
 });
 
+test('new players get the language and D-pad that fit their device; earlier choices win', () => {
+  const device = { lang: 'pt', dpad: 'off' };
+  const load = (saved) => {
+    const backend = new MemoryBackend();
+    if (saved) backend.setItem('pacman_settings', JSON.stringify(saved));
+    return new Storage(backend, { device }).loadSettings();
+  };
+  assert.deepEqual([load().lang, load().dpad], ['pt', 'off']);
+  assert.equal(load({ version: 5, lang: 'en', dpad: 'on' }).lang, 'en');
+  assert.equal(load({ version: 5, lang: 'en', dpad: 'on' }).dpad, 'on', 'turned on by the player on a computer');
+  assert.equal(load({ version: 4, dpad: 'on' }).dpad, 'off', 'the old default is replaced once');
+  assert.equal(new Storage(new MemoryBackend(), { device: { lang: 'xx' } }).loadSettings().lang, 'en');
+});
+
+test('a saved run survives a round trip; anything tampered with or incomplete is refused', () => {
+  const st = fresh();
+  assert.equal(st.loadRun(), null);
+  const run = {
+    mode: 'campaign', difficulty: 'hard', endless: false, level: 3, score: 4200, lives: 2, extraLives: 0,
+    nextLifeAt: 10000, storedBest: 9000, boardEntry: { date: 5, name: 'Ana' }, eaten: '0110'
+  };
+  st.saveRun(run);
+  const loaded = st.loadRun();
+  for (const key of Object.keys(run)) assert.deepEqual(loaded[key], run[key], key);
+  const bad = [{ mode: 'zen' }, { difficulty: 'toString' }, { level: 0 }, { level: 6 }, { score: 1.5 }, { score: 'x' }, { lives: 99 }, { lives: 0 }, { nextLifeAt: null }];
+  for (const patch of bad) {
+    st.saveRun({ ...run, ...patch });
+    assert.equal(st.loadRun(), null, JSON.stringify(patch));
+  }
+  st.saveRun({ ...run, eaten: 'abc', boardEntry: 'x' });
+  assert.deepEqual([st.loadRun().eaten, st.loadRun().boardEntry], ['', null], 'the stage starts over instead');
+  st.saveRun(run);
+  st.resetProgress();
+  assert.equal(st.loadRun(), null);
+});
+
 test('personal bests are tracked per mode and difficulty', () => {
   const st = fresh();
   assert.deepEqual(st.best('campaign', 'normal'), { score: 0, level: 0 });

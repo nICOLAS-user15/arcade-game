@@ -5,19 +5,29 @@
 
 import { Storage } from './storage.js';
 import { SoundController } from './audio.js';
-import { setLang, onLangChange } from './i18n.js';
+import { setLang, onLangChange, detectLang } from './i18n.js';
 import { getTheme, canvasFont } from './themes.js';
 import { setSkin, setCharacter } from './sprites.js';
 
 /** Choices that reset to these values every time the game is opened. */
 export const SESSION_DEFAULTS = Object.freeze({ mode: 'campaign', difficulty: 'normal' });
 
+/**
+ * A computer without a touch screen. Guessing "this is a phone" proved unreliable, so this asks the
+ * opposite: any sign of touch keeps the D-pad, and a wrong guess never hides it from who needs it.
+ * src/boot.js repeats this test before the first paint.
+ */
+export const isMouseOnly = () => !navigator.maxTouchPoints && matchMedia('(hover: hover) and (pointer: fine)').matches;
+
 export class App {
   constructor() {
     this.$ = (id) => document.getElementById(id);
     this.reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
 
-    this.storage = new Storage(undefined, { prefersReducedMotion: this.reducedMotionQuery.matches });
+    this.storage = new Storage(undefined, {
+      prefersReducedMotion: this.reducedMotionQuery.matches,
+      device: { lang: detectLang(), dpad: isMouseOnly() ? 'off' : 'on' }
+    });
     this.settings = this.storage.loadSettings();
     // Every launch starts on Campaign + Normal; a different choice lasts until the game is closed.
     // Theme, character, language, sound and the rest stay as the player left them.
@@ -58,7 +68,7 @@ export class App {
     setLang(code);
   }
 
-  /** On by default: device detection proved unreliable on phones, so the player simply turns it off. */
+  /** Starts on wherever there is a touch screen (see isMouseOnly); the player can always switch it. */
   get dpadVisible() {
     return this.settings.dpad !== 'off';
   }

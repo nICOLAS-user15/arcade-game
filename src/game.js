@@ -9,7 +9,7 @@ import {
   TILE_SIZE, COLS, ROWS, LOGICAL_W, LOGICAL_H, STEP, MAX_STEPS_PER_FRAME, TILE, SPAWN, SCORE,
   difficultyFor, GAME_MODES, GHOST_DEFS, PHASES, PHASE_COUNT, phaseForLevel, levelParams,
   countPellets, cloneMap, isPacmanWalkable, portalDestination,
-  ghostModeAt, ELROY_PELLETS, ENDLESS_LIFE_EVERY, MAX_LIVES
+  FRUIT_EFFECTS, ghostModeAt, ELROY_PELLETS, ENDLESS_LIFE_EVERY, MAX_LIVES
 } from './config.js';
 import { Pacman, Ghost, tileOf } from './entities.js';
 import { Cutscene, CUTSCENE_BONUS } from './cutscene.js';
@@ -185,24 +185,107 @@ export class Game {
     return this.endless || this.level > PHASE_COUNT;
   }
 
-  newSession() {
+  /** `run`: a saved run to pick up again (see snapshot); without it, a new one with the menu's choices. */
+  newSession(run = null) {
     const s = this.app.settings;
     this.mode = GAME_MODES[s.mode] ? s.mode : 'campaign';
     this.difficulty = this.diff;
-    this.endless = GAME_MODES[this.mode].endless;
-    this.score = 0;
-    this.lives = this.difficulty.lives;
-    this.extraLives = 0;
-    this.nextLifeAt = SCORE.EXTRA_LIFE_AT;
-    this.boardEntry = null; // this run's place on the high-score table, once it has one
+    this.endless = run?.endless ?? GAME_MODES[this.mode].endless;
+    this.score = run?.score ?? 0;
+    this.lives = run?.lives ?? this.difficulty.lives;
+    this.extraLives = run?.extraLives ?? 0;
+    this.nextLifeAt = run?.nextLifeAt ?? SCORE.EXTRA_LIFE_AT;
+    this.boardEntry = run?.boardEntry ?? null; // this run's place on the high-score table, once it has one
     this.pauseOnReady = false;
-    this.storedBest = this.app.storage.best(this.mode, this.difficulty.id).score;
+    this.storedBest = run?.storedBest ?? this.app.storage.best(this.mode, this.difficulty.id).score;
     this.cutscene = null;
     this.updateScore();
     this.updateLives();
     // Endless can start from any stage the player has already reached
     const start = this.endless ? Math.min(s.startStage || 1, this.app.storage.maxStage()) : 1;
-    this.loadLevel(start);
+    this.loadLevel(run?.level ?? start);
+    if (run) this.restorePellets(run.eaten);
+  }
+
+  // ---------------------------------------------------------------- saving and continuing a run
+
+  /**
+   * Everything needed to continue this run later: same score, lives and remaining pellets, with
+   * Pac-Man and the ghosts back at their starting places, as after losing a life. A run closed in the
+   * middle of a death has already lost that life. Null when there is nothing worth continuing.
+   */
+  snapshot({ nextLevel = false } = {}) {
+    const lives = this.lives - (this.state === 'DYING' ? 1 : 0);
+    if (!this.score || lives <= 0) return null;
+    let eaten = '';
+    if (!nextLevel) {
+      this.phase.map.forEach((row, r) => row.forEach((tile, c) => {
+        if (tile === TILE.PELLET || tile === TILE.POWER) eaten += this.map[r][c] === TILE.EMPTY ? '1' : '0';
+      }));
+    }
+    return {
+      mode: this.mode,
+      difficulty: this.difficulty.id,
+      customLives: this.difficulty.custom ? this.difficulty.lives : undefined,
+      customSpeed: this.difficulty.speedPct,
+      endless: this.endless,
+      level: this.level + (nextLevel ? 1 : 0),
+      score: this.score,
+      lives,
+      extraLives: this.extraLives,
+      nextLifeAt: this.nextLifeAt,
+      storedBest: this.storedBest,
+      boardEntry: this.boardEntry,
+      eaten
+    };
+  }
+
+  saveRun(options) {
+    const run = this.snapshot(options);
+    if (run) this.app.storage.saveRun(run);
+  }
+
+  /** One flag per pellet, in reading order. A save from a version with another maze starts the stage over. */
+  restorePellets(eaten) {
+    if (eaten.length !== this.pelletsTotal || !eaten.includes('0')) return;
+    let i = 0;
+    this.map.forEach((row, r) => row.forEach((tile, c) => {
+      if (tile !== TILE.PELLET && tile !== TILE.POWER) return;
+      if (eaten[i++] === '1') this.map[r][c] = TILE.EMPTY;
+    }));
+    this.pelletsLeft = countPellets(this.map);
+    this.dotsEaten = this.pelletsTotal - this.pelletsLeft;
+  }
+
+  /** "Continue" in the menu. Returns false when there is no saved run. */
+  continueRun() {
+    const run = this.app.storage.loadRun();
+    if (!run) return false;
+    // The menu follows the run, so "Play again" afterwards repeats this mode and difficulty
+    const { mode, difficulty } = run;
+    const custom = difficultyFor(run);
+    this.app.update({ mode, difficulty, ...(custom.custom ? { customLives: custom.lives, customSpeed: custom.speedPct } : {}) });
+    this.newSession(run);
+    this.sessionGames = (this.sessionGames || 0) + 1;
+    this.app.sound.init();
+    this.showGameScreen();
+    this.beginLevel(true);
+    return true;
+  }
+
+  /** Pause menu, "Quit": the score goes to the table like any other result, and the run can be continued. */
+  quitRun() {
+    if (this.state !== 'PAUSED') return;
+    this.commitScore();
+    const run = this.snapshot();
+    this.state = 'GAMEOVER'; // the name prompt must not be closed by the keys that resume a paused game
+    this.askInitials(() => {
+      if (run) {
+        this.app.storage.saveRun({ ...run, boardEntry: this.boardEntry });
+        this.app.toast(t('toast.runSaved'), 'good');
+      }
+      this.showMenu();
+    });
   }
 
   loadLevel(n) {
@@ -223,6 +306,7 @@ export class Game {
     this.fruit = { active: false, timer: 0, x: SPAWN.fruit.col * TILE_SIZE + TILE_SIZE / 2, y: SPAWN.fruit.row * TILE_SIZE + TILE_SIZE / 2 };
     this.elroySuspended = false;
     this.ghostCombo = 0;
+    this.clearPowers();
     this.floaters.length = 0;
     this.particles.length = 0;
     this.hitStop = 0;
@@ -239,6 +323,7 @@ export class Game {
 
   startNewGame() {
     this.commitScore();
+    this.app.storage.clearRun();
     this.newSession();
     this.app.storage.incrementGamesPlayed();
     this.sessionGames = (this.sessionGames || 0) + 1; // shows "Play again" in the menu
@@ -247,7 +332,9 @@ export class Game {
     this.beginLevel(true);
   }
 
+  /** Pause menu, "Restart": the run being abandoned still counts for the table, under the last name used. */
   restart() {
+    this.recordRun();
     this.startNewGame();
   }
 
@@ -260,6 +347,7 @@ export class Game {
     this.eyesTimer = 0;
     this.app.sound.duckMusic(false);
     this.app.sound.setMusicTempo(1);
+    this.saveRun();
     if (fresh) this.app.sound.playJingle('ready');
     if (fresh) {
       this.app.announce(t('sr.stageStart', { name: t(`phase.${this.phase.id}.name`) }));
@@ -415,6 +503,8 @@ export class Game {
     if (this.state !== 'PLAYING') return; // the stage was cleared on this step
 
     this.checkFruit();
+    this.updatePowers();
+    if (this.state !== 'PLAYING') return; // the magnet pulled in the last pellet
     this.updateWaves();
     for (const ghost of this.ghosts) ghost.step(); // all ghosts move before collisions, so eating one never freezes the rest
     if (this.elroySuspended && !this.ghosts[this.ghosts.length - 1].inHouse) this.elroySuspended = false;
@@ -426,7 +516,11 @@ export class Game {
           this.eatGhost(ghost);
           break;
         }
-      } else if (ghost.harmful && dist < HIT_DISTANCE) {
+      } else if (ghost.harmful && dist < HIT_DISTANCE && this.safeTimer <= 0) {
+        if (this.powers.shield > 0) {
+          this.breakShield(ghost);
+          break;
+        }
         this.killPacman();
         return;
       }
@@ -482,8 +576,8 @@ export class Game {
     const eaten = 1 - this.pelletsLeft / this.pelletsTotal;
     sound.setMusicTempo(1 + Math.max(0, (eaten - 0.75) / 0.25) * FINAL_RUSH_TEMPO);
 
-    // Two beeps every half second during the last two seconds of a power-up
-    if (frightLeft > 0 && frightLeft < 2) {
+    // Two beeps every half second while the ghosts flash, just before a power-up ends
+    if (frightLeft > 0 && frightLeft < this.params.frightWarning) {
       const slot = Math.ceil(frightLeft * 2);
       if (slot !== this.warnSlot) {
         this.warnSlot = slot;
@@ -577,6 +671,65 @@ export class Game {
     this.addScore(pts);
     this.app.sound.fruit();
     this.floaters.push({ text: `+${pts}`, x: f.x, y: f.y, life: 1.2, color: '#ffffff' });
+    const effects = this.phase.fruit.effects;
+    effects.forEach((id, i) => {
+      this.powers[id] = FRUIT_EFFECTS[id].duration;
+      this.floaters.push({ text: t(`effect.${id}`), x: f.x, y: f.y + 11 * (i + 1), life: 1.6, color: this.powerColor(id) });
+    });
+    if (effects.length) {
+      this.app.announce(effects.map((id) => t(`effect.${id}`)).join(', '));
+      this.hint('powers', 'hint.powers');
+    }
+  }
+
+  // ---------------------------------------------------------------- fruit powers (see FRUIT_EFFECTS)
+
+  clearPowers() {
+    this.powers = { magnet: 0, shield: 0, speed: 0 }; // seconds left of each one
+    this.safeTimer = 0; // seconds nothing can hurt Pac-Man, after the shield broke
+  }
+
+  updatePowers() {
+    for (const id of Object.keys(this.powers)) this.powers[id] = Math.max(0, this.powers[id] - STEP);
+    this.safeTimer = Math.max(0, this.safeTimer - STEP);
+    const p = this.pacman;
+    p.speed = p.baseSpeed * (this.powers.speed > 0 ? FRUIT_EFFECTS.speed.factor : 1);
+    if (this.powers.magnet > 0) this.pullPellets();
+  }
+
+  /** Magnet: eats the pellets around Pac-Man, even across a wall. Power pellets stay for the player to time. */
+  pullPellets() {
+    const { reach } = FRUIT_EFFECTS.magnet;
+    const { x, y } = this.pacman;
+    const col = tileOf(x);
+    const row = tileOf(y);
+    for (let r = Math.max(0, row - reach); r <= Math.min(ROWS - 1, row + reach); r++) {
+      for (let c = Math.max(0, col - reach); c <= Math.min(COLS - 1, col + reach); c++) {
+        if (Math.abs(r - row) + Math.abs(c - col) > reach || this.map[r][c] !== TILE.PELLET) continue;
+        if (!this.app.reduceMotion) {
+          const px = c * TILE_SIZE + TILE_SIZE / 2;
+          const py = r * TILE_SIZE + TILE_SIZE / 2;
+          this.particles.push({ x: px, y: py, vx: (x - px) / 12, vy: (y - py) / 12, color: getSkin().pellet, life: 0.4 });
+        }
+        this.onPellet(c, r);
+        if (this.state !== 'PLAYING') return; // that was the last one
+      }
+    }
+  }
+
+  /** The shield takes the hit: the ghost goes home (no points) and Pac-Man gets a moment to get away. */
+  breakShield(ghost) {
+    this.powers.shield = 0;
+    this.safeTimer = FRUIT_EFFECTS.shield.grace;
+    ghost.state = 'EATEN';
+    ghost.frightenedTimer = 0;
+    this.app.sound.shieldBreak();
+    this.burst(this.pacman.x, this.pacman.y, this.powerColor('shield'), 16);
+  }
+
+  /** The Minimal theme is black and white, so its rings are white too. */
+  powerColor(id) {
+    return this.theme.id === 'minimal' ? '#ffffff' : FRUIT_EFFECTS[id].color;
   }
 
   eatGhost(ghost) {
@@ -615,8 +768,10 @@ export class Game {
     this.ghostCombo = 0;
     this.hitStop = 0;
     this.fruit.active = false; // a new life starts on a clean board
+    this.clearPowers();
     this.elroySuspended = true;
     this.startCountdown(COUNTDOWN.respawn);
+    this.saveRun();
   }
 
   addScore(pts) {
@@ -668,6 +823,7 @@ export class Game {
     this.app.sound.setMusicTempo(1);
     this.app.sound.playJingle('stageClear');
     this.commitScore();
+    if (this.endless || this.level < PHASE_COUNT) this.saveRun({ nextLevel: true });
   }
 
   afterStageClear() {
@@ -697,6 +853,7 @@ export class Game {
     this.hideOverlay();
     this.cutscene = null;
     this.startCountdown(COUNTDOWN.endless);
+    this.saveRun();
     this.warnSlot = 0;
     this.eyesTimer = 0;
     this.app.sound.duckMusic(false);
@@ -718,6 +875,7 @@ export class Game {
       if (this.cutscene) this.cutscene.bonus += rest;
     }
     this.cutsceneBonus = CUTSCENE_BONUS;
+    this.saveRun({ nextLevel: true });
     this.showBriefing();
   }
 
@@ -757,7 +915,7 @@ export class Game {
     $('briefingFeatureIcon').setAttribute('href', `#i-${ph.feature.icon}`);
     $('briefingFeatureText').textContent = t(`phase.${ph.id}.feature`);
     paintFruit($('briefingFruitIcon'), ph.fruit.kind, 30);
-    $('briefingFruitText').textContent = `${t(`phase.${ph.id}.fruit`)} (+${formatNumber(params.fruitPoints)})`;
+    $('briefingFruitText').textContent = this.fruitLabel(ph, params);
 
     const baseline = PHASES[0].ghostSpeed * this.difficulty.ghostSpeed;
     const pct = Math.round((params.ghostSpeed / baseline - 1) * 100);
@@ -794,6 +952,7 @@ export class Game {
 
   victory() {
     this.state = 'VICTORY';
+    this.app.storage.clearRun();
     this.pauseOnReady = false;
     this.commitScore();
     const isRecord = this.isNewRecord;
@@ -819,6 +978,7 @@ export class Game {
 
   gameOver() {
     this.state = 'GAMEOVER';
+    this.app.storage.clearRun();
     this.commitScore();
     const isRecord = this.isNewRecord;
     this.app.sound.playJingle(isRecord ? 'record' : 'gameOver');
@@ -842,20 +1002,32 @@ export class Game {
   }
 
   /**
+   * Puts the run on the table without asking for a name: over its own earlier entry when it has one
+   * (never a second one), otherwise as `name`. Returns the zero-based position, or -1.
+   */
+  recordRun(name = this.app.storage.lastName()) {
+    if (this.difficulty.custom) return -1;
+    const { storage } = this.app;
+    const { mode, score, level, boardEntry: prev } = this;
+    const diff = this.difficulty.id;
+    if (prev) storage.removeFromBoard(mode, diff, prev);
+    const finalName = prev ? prev.name : cleanName(name);
+    const rank = storage.addToBoard(mode, diff, { name: finalName, score, level });
+    this.rememberEntry(rank, finalName);
+    return rank;
+  }
+
+  /**
    * Name prompt when the finished run makes the top-10 table.
    * Calls done(rank) with the zero-based position, or -1 when nothing was saved.
    */
   askInitials(done) {
     const { storage } = this.app;
-    const { mode, score, level } = this;
+    const { mode, score } = this;
     const diff = this.difficulty.id;
-    // A Campaign won and continued into Endless already has its entry: update it, never add a second
-    const prev = this.boardEntry;
-    if (prev && !this.difficulty.custom) {
-      storage.removeFromBoard(mode, diff, prev);
-      const rank = storage.addToBoard(mode, diff, { name: prev.name, score, level });
-      this.rememberEntry(rank, prev.name);
-      done(rank);
+    // A run continued after a win or from the menu already has its entry: update it
+    if (this.boardEntry && !this.difficulty.custom) {
+      done(this.recordRun());
       return;
     }
     const place = this.difficulty.custom ? -1 : storage.rankFor(mode, diff, score);
@@ -867,11 +1039,7 @@ export class Game {
     input.value = storage.lastName();
     this.$('initialsRank').textContent = t('initials.rank', { n: place + 1, score: formatNumber(score) });
     this.initialsActions = {
-      save: () => {
-        const rank = storage.addToBoard(mode, diff, { name: input.value, score, level });
-        this.rememberEntry(rank, cleanName(input.value));
-        done(rank);
-      },
+      save: () => done(this.recordRun(input.value)),
       skip: () => done(-1)
     };
     this.showOverlayModal('initialsModal');
@@ -1129,7 +1297,11 @@ export class Game {
 
     if (this.state !== 'STAGE_CLEAR') {
       if (!(this.state === 'DYING' && this.deathTime > 0.3)) this.ghosts.forEach((g) => g.draw(ctx, this.alpha));
+      const blink = this.safeTimer > 0 && (this.app.reduceMotion || Math.floor(this.safeTimer * 5) % 2 === 0);
+      ctx.globalAlpha = blink ? 0.45 : 1;
       this.pacman.draw(ctx, this.alpha);
+      ctx.globalAlpha = 1;
+      if (this.state !== 'DYING') this.drawPowers(ctx);
     } else {
       this.pacman.draw(ctx, 1);
     }
@@ -1142,6 +1314,20 @@ export class Game {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** One ring around Pac-Man per active fruit power, emptying like a clock as it runs out. */
+  drawPowers(ctx) {
+    let radius = TILE_SIZE * 0.62;
+    ctx.lineWidth = 1.8;
+    for (const [id, left] of Object.entries(this.powers)) {
+      if (left <= 0) continue;
+      ctx.strokeStyle = this.powerColor(id);
+      ctx.beginPath();
+      ctx.arc(this.pacman.drawX, this.pacman.drawY, radius, -TAU / 4, -TAU / 4 + (TAU * left) / FRUIT_EFFECTS[id].duration);
+      ctx.stroke();
+      radius += 3;
+    }
   }
 
   /** Score pop-ups and banners stay at full resolution so they are always readable. */
@@ -1238,7 +1424,8 @@ export class Game {
   }
 
   drawStageClear(ctx, now) {
-    const alpha = this.app.reduceMotion ? 0.25 : 0.2 + Math.abs(Math.sin(now * 0.012)) * 0.3;
+    // Two flashes per second: more than three can trigger photosensitive seizures (WCAG 2.3.1)
+    const alpha = this.app.reduceMotion ? 0.25 : 0.2 + Math.abs(Math.sin(now * 0.002 * Math.PI)) * 0.3;
     ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
     this.drawBanner(ctx, t('canvas.stageClear'), this.theme.banner);
@@ -1259,9 +1446,15 @@ export class Game {
     this.refreshFruitLabel();
   }
 
+  /** "Strawberry (+300) · Magnet": what the stage's fruit is worth and does. */
+  fruitLabel(phase, params) {
+    const name = `${t(`phase.${phase.id}.fruit`)} (+${formatNumber(params.fruitPoints)})`;
+    return [name, phase.fruit.effects.map((id) => t(`effect.${id}`)).join(' + ')].filter(Boolean).join(' · ');
+  }
+
   refreshFruitLabel() {
     const chip = this.$('fruitChip');
-    const label = `${t(`phase.${this.phase.id}.fruit`)} (+${formatNumber(this.params.fruitPoints)})`;
+    const label = this.fruitLabel(this.phase, this.params);
     chip.setAttribute('aria-label', label);
     chip.title = label;
   }
@@ -1323,7 +1516,7 @@ export class Game {
     if (bar.hidden === show) bar.hidden = !show;
     if (show) {
       (this.powerFillEl ||= this.$('powerFill')).style.transform = `scaleX(${Math.min(1, left / total).toFixed(3)})`;
-      bar.classList.toggle('ending', left < 2);
+      bar.classList.toggle('ending', left < this.params.frightWarning);
     }
   }
 
@@ -1482,7 +1675,7 @@ export class Game {
     });
     press('btnRestartPause', () => this.restart());
     press('btnSettingsPause', () => this.menu?.openSettings());
-    press('btnQuit', () => this.showMenu());
+    press('btnQuit', () => this.quitRun());
     press('btnStartPhase', () => this.enterNextLevel());
     press('btnPrimary', () => this.resultActions?.primary());
     press('btnSecondary', () => this.resultActions?.secondary());
@@ -1514,12 +1707,29 @@ export class Game {
     document.addEventListener('fullscreenchange', () => this.updateFullscreenButton());
     document.addEventListener('webkitfullscreenchange', () => this.updateFullscreenButton());
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden || this.screen !== 'game') return;
-      // Away in the middle of a death or a stage clear: pause as soon as the next countdown starts,
-      // instead of letting the game run on into play while nobody is looking
-      if (this.state === 'DYING' || this.state === 'STAGE_CLEAR') this.pauseOnReady = true;
-      else this.pause();
+      if (document.hidden) this.autoPause();
     });
-    window.addEventListener('pagehide', () => this.commitScore());
+    // Another window in front of a game that is still visible: the keys no longer reach it
+    window.addEventListener('blur', () => this.autoPause());
+    window.addEventListener('pagehide', () => this.onPageHide());
+  }
+
+  /** Pauses because the player is away. */
+  autoPause() {
+    if (this.screen !== 'game') return;
+    // Away in the middle of a death or a stage clear: pause as soon as the next countdown starts,
+    // instead of letting the game run on into play while nobody is looking
+    if (this.state === 'DYING' || this.state === 'STAGE_CLEAR') this.pauseOnReady = true;
+    else this.pause();
+  }
+
+  /** The page is closing (or reloading): nothing of the run may be lost. */
+  onPageHide() {
+    this.commitScore();
+    if (!['READY', 'PLAYING', 'PAUSED', 'DYING'].includes(this.state)) return; // saved already, or over
+    if (this.state === 'DYING' && this.lives <= 1) {
+      this.recordRun(); // closed during the last death: the run is over, but its score counts
+      this.app.storage.clearRun();
+    } else this.saveRun();
   }
 }

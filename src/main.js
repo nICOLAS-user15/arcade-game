@@ -5,7 +5,7 @@ import { Game } from './game.js';
 import { MenuUI } from './ui.js';
 import { Intro } from './intro.js';
 import { Installer } from './install.js';
-import { t, setLang, isSupported } from './i18n.js';
+import { t, setLang, detectLang } from './i18n.js';
 
 const isLocalDev = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 
@@ -23,8 +23,7 @@ function isFramed() {
 }
 
 function showFrameNotice() {
-  const lang = (navigator.language || '').slice(0, 2);
-  setLang(isSupported(lang) ? lang : 'en');
+  setLang(detectLang());
   const box = document.createElement('main');
   box.className = 'frame-notice';
   const text = document.createElement('p');
