@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { THEMES, THEME_IDS, DEFAULT_THEME, getTheme, stageLook, canvasFont, shade, rgba } from '../src/themes.js';
-import { PHASE_COUNT, GHOST_DEFS } from '../src/config.js';
+import { THEMES, THEME_IDS, DEFAULT_THEME, getTheme, stageLook, canvasFont, shade, rgba, turnHue, relativeLuminance } from '../src/themes.js';
+import { PHASE_COUNT, GHOST_DEFS, stageIndexForLevel, loopForLevel } from '../src/config.js';
 import { DICT } from '../src/i18n.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,7 +73,35 @@ test('stage looks wrap around in Endless and derive a glow color', () => {
   assert.equal(stageLook(t, 0).glow, 'rgba(33, 33, 222, 0.5)');
 });
 
+test('Endless repaints the mazes on every lap, and no two levels in a row look the same', () => {
+  for (const theme of Object.values(THEMES)) {
+    const look = (level) => {
+      const s = stageLook(theme, stageIndexForLevel(level), loopForLevel(level));
+      for (const key of ['wall', 'bg']) assert.match(s[key], HEX, `${theme.id} level ${level} ${key}`);
+      return `${s.wall}|${s.pattern || ''}`;
+    };
+    for (let level = PHASE_COUNT + 1; level <= 40; level++) {
+      assert.notEqual(look(level), look(level - 1), `${theme.id} level ${level}`);
+      if (level > 2 * PHASE_COUNT) assert.notEqual(look(level), look(level - PHASE_COUNT), `${theme.id} level ${level}: same maze, last lap`);
+    }
+  }
+});
+
+test('repainted Endless walls are never harder to see than the darkest stage of the theme', () => {
+  for (const theme of Object.values(THEMES)) {
+    const dimmest = Math.min(...theme.stages.map((s) => relativeLuminance(s.wall)));
+    for (let level = PHASE_COUNT + 1; level <= 400; level++) {
+      const { wall } = stageLook(theme, stageIndexForLevel(level), loopForLevel(level));
+      assert.match(wall, HEX);
+      assert.ok(relativeLuminance(wall) >= dimmest, `${theme.id} level ${level}: ${wall}`);
+    }
+  }
+});
+
 test('color helpers', () => {
+  assert.equal(turnHue('#ff0000', 120), '#00ff00');
+  assert.equal(turnHue('#2121de', 360), '#2121de');
+  assert.equal(turnHue('#ffffff', 65), '#ffffff');
   assert.equal(rgba('#ff8000', 0.25), 'rgba(255, 128, 0, 0.25)');
   assert.equal(shade('#808080', 0), '#808080');
   assert.equal(shade('#000000', 1), '#ffffff');

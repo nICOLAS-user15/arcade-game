@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PHASES, TILE, TILE_SIZE, COLS, ROWS, DIRS, GHOST_DEFS, SPAWN, STEP,
-  levelParams, cloneMap, isPacmanWalkable, portalDestination
+  FRUIT_EFFECTS, levelParams, cloneMap, isPacmanWalkable, portalDestination
 } from '../src/config.js';
 import { Pacman, Ghost, tileOf, opposite, interpolate, TURN_TOLERANCE, TURN_BUFFER } from '../src/entities.js';
 
@@ -442,6 +442,36 @@ function interpolateGap(e) {
   if (dx > TILE_SIZE * 1.5 || dy > TILE_SIZE * 1.5) return 0;
   return Math.max(dx, dy);
 }
+
+test('at Endless top speed, with the speed power, nobody leaves the corridors and every turn is still taken', () => {
+  for (const index of PHASES.keys()) {
+    const g = makeGame(index, { seed: 7, level: 200 });
+    g.pacman.speed = g.pacman.baseSpeed * FRUIT_EFFECTS.speed.factor;
+    assert.ok(g.pacman.speed < TURN_TOLERANCE * 2, 'a turn window can never be stepped over');
+    const rand = rng(31);
+    const inside = (e, who, step) => {
+      const [c, r] = [tileOf(e.x), tileOf(e.y)];
+      if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+      // Known, at any speed: a ghost revived at the door dips into the tile above it (stages 2 and 3)
+      if (e !== g.pacman && c === SPAWN.ghostExit.col && r === SPAWN.ghostExit.row - 1) return;
+      assert.ok(!isSolid(g.map[r][c]), `stage ${index + 1}: ${who} inside a wall at (${c},${r}) on step ${step}`);
+    };
+    let revived = 0;
+    for (let i = 0; i < 60 * 60; i++) {
+      if (i % 7 === 0) g.pacman.setDirection(DIR_LIST[Math.floor(rand() * 4)]);
+      g.pacman.step();
+      inside(g.pacman, 'Pac-Man', i);
+      for (const gh of g.ghosts) {
+        if (i % 600 === 599 && gh.state === 'CHASE') gh.state = 'EATEN'; // eyes are the fastest thing on the board
+        const { state } = gh;
+        gh.step();
+        inside(gh, gh.name, i);
+        if (state === 'EATEN' && gh.state === 'CHASE') revived++;
+      }
+    }
+    assert.ok(revived >= 12, `stage ${index + 1}: eaten ghosts still find the house (${revived})`);
+  }
+});
 
 test('Pac-Man cannot turn off the board while crossing a side tunnel', () => {
   for (let i = 0; i < PHASES.length; i++) {

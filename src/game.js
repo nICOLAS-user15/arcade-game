@@ -7,14 +7,14 @@
 
 import {
   TILE_SIZE, COLS, ROWS, LOGICAL_W, LOGICAL_H, STEP, MAX_STEPS_PER_FRAME, TILE, SPAWN, SCORE,
-  difficultyFor, GAME_MODES, GHOST_DEFS, PHASES, PHASE_COUNT, phaseForLevel, levelParams,
+  difficultyFor, GAME_MODES, GHOST_DEFS, PHASES, PHASE_COUNT, phaseForLevel, stageIndexForLevel, loopForLevel, levelParams,
   countPellets, cloneMap, isPacmanWalkable, portalDestination,
   FRUIT_EFFECTS, ghostModeAt, ELROY_PELLETS, ENDLESS_LIFE_EVERY, MAX_LIVES
 } from './config.js';
 import { Pacman, Ghost, tileOf } from './entities.js';
 import { Cutscene, CUTSCENE_BONUS } from './cutscene.js';
 import { drawPowerPellet, drawPortal, drawFruit, paintFruit, pelletPath, getSkin } from './sprites.js';
-import { stageLook, canvasFont, shade } from './themes.js';
+import { stageLook, canvasFont, shade, relativeLuminance } from './themes.js';
 import { STAGE_TRACK } from './songs.js';
 import { Input } from './input.js';
 import { t, formatNumber } from './i18n.js';
@@ -50,16 +50,6 @@ export function tunnelTiles(map, rows) {
     for (let c = COLS - 1; c >= 0 && enclosed(c, r); c--) tiles.add(r * COLS + c);
   }
   return tiles;
-}
-
-/** WCAG relative luminance of a #rrggbb color (0 = black, 1 = white). */
-export function relativeLuminance(hex) {
-  const n = parseInt(hex.slice(1, 7), 16);
-  const lin = (v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
 }
 
 /** Shortest offset across a tunnel: one actor at x = -5 and another at x = 385 are touching. */
@@ -236,6 +226,7 @@ export class Game {
       nextLifeAt: this.nextLifeAt,
       storedBest: this.storedBest,
       boardEntry: this.boardEntry,
+      maze: phaseForLevel(this.level + (nextLevel ? 1 : 0)).id, // `eaten` only makes sense in this maze
       eaten
     };
   }
@@ -925,7 +916,7 @@ export class Game {
     $('briefingBonusPts').textContent = `+${formatNumber(bonus)}`;
     $('briefingBonusPts').parentElement.hidden = bonus === 0;
 
-    const nextLook = stageLook(this.theme, (next - 1) % PHASE_COUNT);
+    const nextLook = stageLook(this.theme, stageIndexForLevel(next), loopForLevel(next));
     const modal = $('briefingModal');
     modal.style.setProperty('--next', nextLook.wall);
     modal.style.setProperty('--next-glow', nextLook.glow);
@@ -1436,7 +1427,7 @@ export class Game {
   /** Stage colors for the active theme, shared by the board and the HUD (--phase variables). */
   applyStageLook() {
     this.themeId = this.theme.id;
-    this.look = stageLook(this.theme, (this.level - 1) % PHASE_COUNT);
+    this.look = stageLook(this.theme, stageIndexForLevel(this.level), loopForLevel(this.level));
     this.mazeCache = null;
     const root = document.documentElement;
     root.style.setProperty('--phase', this.look.wall);
@@ -1464,7 +1455,9 @@ export class Game {
     this.$('stageNum').textContent = this.isEndlessView
       ? t('hud.level', { n: this.level })
       : t('hud.stage', { n: this.level, max: PHASE_COUNT });
-    this.$('stageName').textContent = name;
+    // Endless laps repaint the mazes, so names like "Golden Fortress" no longer fit: show the lap
+    const lap = loopForLevel(this.level);
+    this.$('stageName').textContent = lap > 0 ? t('hud.lap', { n: lap + 1 }) : name;
     const mode = t(this.mode === 'endless' ? 'mode.endless' : 'mode.campaign');
     this.canvas.setAttribute('aria-label', t('a11y.board', { mode, name }));
     this.updateBest();

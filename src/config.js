@@ -88,7 +88,7 @@ export const MAX_LIVES = 6;
  */
 export const GHOST_SPEED_KNEE = 0.85;
 export const GHOST_SPEED_CAP = 0.95;
-/** Endless raises the cap towards this, lap after lap: still slower than Pac-Man. */
+/** Endless raises the cap towards this, level after level: still slower than Pac-Man. */
 export const GHOST_SPEED_LATE_CAP = 0.99;
 
 export function capGhostSpeed(speed, pacmanSpeed, capShare = GHOST_SPEED_CAP) {
@@ -321,9 +321,20 @@ export const PHASES = [
 
 export const PHASE_COUNT = PHASES.length;
 
-/** Which stage layout a given level number uses (levels repeat every PHASE_COUNT in Endless). */
+/**
+ * Order of the mazes once the five stages are done (Endless, level 6 on): it opens on an advanced maze
+ * and leaves the first one for last, so going on never looks like starting over.
+ */
+const ENDLESS_ORDER = Object.freeze([3, 2, 4, 1, 0]);
+
+/** Index in PHASES of the maze a level uses: the stages in order first, then ENDLESS_ORDER on every lap. */
+export function stageIndexForLevel(level) {
+  const i = (level - 1) % PHASE_COUNT;
+  return level > PHASE_COUNT ? ENDLESS_ORDER[i] : i;
+}
+
 export function phaseForLevel(level) {
-  return PHASES[(level - 1) % PHASE_COUNT];
+  return PHASES[stageIndexForLevel(level)];
 }
 
 /** How many full cycles of the five stages have been completed before this level. */
@@ -331,41 +342,60 @@ export function loopForLevel(level) {
   return Math.floor((level - 1) / PHASE_COUNT);
 }
 
-/** Ghost speed relative to Pac-Man on the last stage: the floor for every Endless lap. */
-const FINAL_STAGE_RATIO = PHASES[PHASES.length - 1].ghostSpeed / PHASES[PHASES.length - 1].pacmanSpeed;
-
-/** 1 on the first lap, then closer to `floor` on every Endless lap, without ever quite reaching it. */
-const lapDecay = (loop, rate, floor = 0) => floor + (1 - floor) * rate ** loop;
+/** 1 on the last stage, then closer to `floor` on every Endless level, without ever quite reaching it. */
+const decay = (steps, rate, floor = 0) => floor + (1 - floor) * rate ** steps;
 
 /** Power-ups shrink towards this many seconds in Endless, but never below it. */
 export const MIN_FRIGHT = 1;
+/** Endless speeds the whole game up, level after level, towards this multiple of the last stage's speed. */
+export const ENDLESS_SPEED_UP = 1.25;
 
 /**
- * Speeds and timers for a level. In Endless the stages repeat, and every lap is harder than the one
- * before it, however far the run goes: the curves flatten out but never stop. From the second lap on,
- * no value is ever kinder than on the last stage, so coming back to the early mazes is not a rest.
+ * Endless wears the gentler presets down: Easy and Normal drift towards Hard, level after level, and
+ * keep their order on the way. What stays easier is the number of lives. Custom keeps its sliders.
+ */
+function endlessDifficulty(difficulty, steps) {
+  if (!steps || difficulty.custom) return difficulty;
+  const { hard } = DIFFICULTIES;
+  const left = decay(steps, 0.93);
+  const drift = (key, harder) => {
+    const goal = harder(difficulty[key], hard[key]);
+    return goal + (difficulty[key] - goal) * left;
+  };
+  return {
+    ...difficulty,
+    ghostSpeed: drift('ghostSpeed', Math.max),
+    fright: drift('fright', Math.min),
+    release: drift('release', Math.min),
+    scatter: drift('scatter', Math.min)
+  };
+}
+
+/**
+ * Speeds and timers for a level. Past the last stage (Endless) the mazes repeat but the difficulty does
+ * not: every level starts from the last stage's values, whatever maze it uses, and is faster and
+ * harder than the one before it. The curves flatten out but never stop.
  */
 export function levelParams(level, difficulty = DIFFICULTIES.normal) {
   const phase = phaseForLevel(level);
   const loop = loopForLevel(level);
-  const last = PHASES[PHASES.length - 1];
-  const ghostRamp = 2 - lapDecay(loop, 0.8, 0.75); // 1 -> 1.25
-  const cap = GHOST_SPEED_CAP + (GHOST_SPEED_LATE_CAP - GHOST_SPEED_CAP) * (1 - lapDecay(loop, 0.9));
-  const baseFright = Math.min(phase.frightenedDuration, loop > 0 ? last.frightenedDuration : Infinity) * difficulty.fright;
-  const fright = Math.max(MIN_FRIGHT, MIN_FRIGHT + (baseFright - MIN_FRIGHT) * lapDecay(loop, 0.84));
-  // Scatter breaks get shorter with harder difficulties and with every Endless lap
-  const scatterScale = (difficulty.scatter ?? 1) * lapDecay(loop, 0.84, 0.15);
-  // Ghost pressure is relative to Pac-Man. Endless laps restart on the early mazes, but must never
-  // feel easier than the last stage: from the second lap on, the ratio never drops below stage 5's.
-  const stageRatio = phase.ghostSpeed / phase.pacmanSpeed;
-  const ratio = loop > 0 ? Math.max(stageRatio, FINAL_STAGE_RATIO) : stageRatio;
+  const steps = Math.max(0, level - PHASE_COUNT); // Endless levels so far
+  const base = steps ? PHASES[PHASE_COUNT - 1] : phase;
+  const { ghostSpeed, fright, release, scatter } = endlessDifficulty(difficulty, steps);
+  const pacmanSpeed = base.pacmanSpeed * (ENDLESS_SPEED_UP - (ENDLESS_SPEED_UP - 1) * decay(steps, 0.95));
+  // Ghost pressure is relative to Pac-Man, on top of the speed-up they share
+  const ghostRamp = 1.25 - 0.25 * decay(steps, 0.93);
+  const ratio = (base.ghostSpeed / base.pacmanSpeed) * ghostSpeed * ghostRamp;
+  const cap = GHOST_SPEED_LATE_CAP - (GHOST_SPEED_LATE_CAP - GHOST_SPEED_CAP) * decay(steps, 0.96);
+  const frightened = Math.max(MIN_FRIGHT, MIN_FRIGHT + (base.frightenedDuration * fright - MIN_FRIGHT) * decay(steps, 0.95));
+  const scatterScale = scatter * decay(steps, 0.95, 0.15);
   return {
-    pacmanSpeed: phase.pacmanSpeed,
-    ghostSpeed: round3(capGhostSpeed(phase.pacmanSpeed * ratio * difficulty.ghostSpeed * ghostRamp, phase.pacmanSpeed, cap)),
-    waves: BASE_WAVES.map(([scatter, chase]) => [round3(scatter * scatterScale), chase]),
-    frightenedDuration: round3(fright),
-    frightWarning: round3(Math.min(2, fright * 0.4)), // ghosts flash for this long before recovering
-    ghostReleases: phase.ghostReleases.map((t, i) => round3(((loop > 0 ? Math.min(t, last.ghostReleases[i]) : t) * difficulty.release) / ghostRamp)),
+    pacmanSpeed: round3(pacmanSpeed),
+    ghostSpeed: round3(capGhostSpeed(pacmanSpeed * ratio, pacmanSpeed, cap)),
+    waves: BASE_WAVES.map(([rest, chase]) => [round3(rest * scatterScale), chase]),
+    frightenedDuration: round3(frightened),
+    frightWarning: round3(Math.min(2, frightened * 0.4)), // ghosts flash for this long before recovering
+    ghostReleases: base.ghostReleases.map((t) => round3((t * release) / ghostRamp)),
     fruitPoints: phase.fruit.points * (1 + loop),
     loop
   };

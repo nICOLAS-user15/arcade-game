@@ -125,6 +125,43 @@ test('a new game asks for a second press before replacing the saved run', () => 
   assert.equal(app.storage.loadRun(), null);
 });
 
+test('continuing into Endless after the last stage goes on from there, not from the first stage', () => {
+  const { game, $ } = page;
+  game.startNewGame();
+  game.loadLevel(PHASES.length);
+  playAlone();
+  const { pacmanSpeed, ghostSpeed } = game.params;
+  const wall = game.look.wall;
+  game.victory();
+  if (!$('initialsModal').hidden) { page.unlock(); $('btnInitialsSave').click(); }
+  page.unlock();
+  $('btnPrimary').click();
+  assert.deepEqual([game.level, game.endless], [6, true]);
+  assert.notEqual(game.phase.id, PHASES[0].id);
+  assert.ok(game.params.pacmanSpeed > pacmanSpeed && game.params.ghostSpeed > ghostSpeed);
+  assert.ok(game.pacman.speed > pacmanSpeed);
+  assert.notEqual(game.look.wall, wall);
+  assert.match($('stageName').textContent, /2/, 'the HUD shows the lap');
+});
+
+test('an Endless save keeps its pellets, unless it comes from before the mazes changed order', () => {
+  const { game, app } = page;
+  game.startNewGame();
+  game.endless = true;
+  game.loadLevel(7);
+  playAlone();
+  for (let i = 0; i < 200; i++) game.tick();
+  assert.ok(game.pelletsLeft < game.pelletsTotal);
+  game.saveRun();
+  const { eaten } = app.storage.loadRun();
+  assert.ok(eaten.includes('1'));
+  const { maze, ...old } = app.storage.read('run');
+  assert.equal(maze, game.phase.id);
+  app.storage.write('run', old);
+  const run = app.storage.loadRun();
+  assert.deepEqual([run.level, run.score, run.eaten], [7, game.score, '']);
+});
+
 test('the game pauses when its window loses focus', () => {
   const { game } = page;
   game.startNewGame();
@@ -228,7 +265,7 @@ test('every stage runs and draws with every theme and power without errors', () 
   app.settings.reduceMotion = false;
   for (const theme of ['classic', 'retro', 'pastel', 'minimal']) {
     app.update({ theme });
-    for (let level = 1; level <= PHASES.length; level++) {
+    for (let level = 1; level <= PHASES.length * 2; level++) {
       game.startNewGame();
       game.loadLevel(level);
       game.startCountdown(1);
