@@ -366,7 +366,9 @@ export class Ghost {
     // Eaten ghosts revive as soon as their eyes reach the house entrance
     if (this.state === 'EATEN' && col === SPAWN.ghostHouse.col && row >= SPAWN.ghostExit.row && row <= SPAWN.ghostHouse.row + 1) {
       this.state = 'CHASE';
-      this.dir = DIRS.UP;
+      // In front of the door it is already out, and some mazes have a wall above: take an open way
+      if (row === SPAWN.ghostExit.row) this.chooseDirection(col, row);
+      else this.dir = DIRS.UP;
       return;
     }
     this.chooseDirection(col, row);

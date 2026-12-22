@@ -294,6 +294,26 @@ test('eaten ghosts return to the house and revive', () => {
   assert.ok(revived, 'Blinky came back to life within 30 seconds');
 });
 
+test('a ghost revived in front of the house takes an open way, never the wall above the door', () => {
+  for (const index of PHASES.keys()) {
+    for (const def of GHOST_DEFS) {
+      for (const from of [-3, 3]) { // eyes coming from either side of the door
+        const g = makeGame(index);
+        const ghost = new Ghost(g, def, 0);
+        const { col, row } = SPAWN.ghostExit;
+        Object.assign(ghost, { state: 'EATEN', x: (col + from + 0.5) * TILE_SIZE, y: (row + 0.5) * TILE_SIZE, dir: from < 0 ? DIRS.RIGHT : DIRS.LEFT });
+        for (let i = 0; i < 300 && ghost.state === 'EATEN'; i++) ghost.step();
+        assert.equal(ghost.state, 'CHASE', `stage ${index + 1}: ${def.name} revives`);
+        for (let i = 0; i < 120; i++) {
+          ghost.step();
+          const [c, r] = [tileOf(ghost.x), tileOf(ghost.y)];
+          assert.ok(!isSolid(g.map[r]?.[c]), `stage ${index + 1}: ${def.name} inside a wall at (${c},${r})`);
+        }
+      }
+    }
+  }
+});
+
 test('Harmful states: only chasing or house-exiting ghosts can hurt Pac-Man', () => {
   const g = makeGame(0);
   const ghost = g.ghosts[0];
@@ -452,8 +472,6 @@ test('at Endless top speed, with the speed power, nobody leaves the corridors an
     const inside = (e, who, step) => {
       const [c, r] = [tileOf(e.x), tileOf(e.y)];
       if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
-      // Known, at any speed: a ghost revived at the door dips into the tile above it (stages 2 and 3)
-      if (e !== g.pacman && c === SPAWN.ghostExit.col && r === SPAWN.ghostExit.row - 1) return;
       assert.ok(!isSolid(g.map[r][c]), `stage ${index + 1}: ${who} inside a wall at (${c},${r}) on step ${step}`);
     };
     let revived = 0;
