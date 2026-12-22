@@ -4,7 +4,7 @@
  * (private mode, blocked cookies, quota) and the game must keep working.
  */
 
-import { DIFFICULTIES, GAME_MODES, CUSTOM_LIMITS, PHASE_COUNT, MAX_LIVES, difficultyFor } from './config.js';
+import { DIFFICULTIES, GAME_MODES, CUSTOM_LIMITS, PHASES, PHASE_COUNT, MAX_LIVES, difficultyFor, phaseForLevel } from './config.js';
 import { isSupported, DEFAULT_LANG } from './i18n.js';
 import { THEMES, DEFAULT_THEME, CHARACTERS, DEFAULT_CHARACTER } from './themes.js';
 
@@ -302,6 +302,9 @@ export class Storage {
     if (Object.values(run).includes(null)) return null;
     if (!run.endless && run.level > PHASE_COUNT) return null;
     run.eaten = typeof r.eaten === 'string' && /^[01]*$/.test(r.eaten) ? r.eaten : '';
+    // Eaten pellets belong to one maze. Saves without `maze` predate the Endless order (stages 1 to 5, repeated)
+    const maze = r.maze ?? PHASES[(run.level - 1) % PHASE_COUNT].id;
+    if (maze !== phaseForLevel(run.level).id) run.eaten = '';
     const e = r.boardEntry;
     run.boardEntry = e && Number.isFinite(e.date) ? { date: e.date, name: cleanName(e.name) } : null;
     return run;

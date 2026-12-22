@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PHASES, TILE, TILE_SIZE, COLS, ROWS, DIRS, GHOST_DEFS, SPAWN, STEP,
-  levelParams, cloneMap, isPacmanWalkable, portalDestination
+  FRUIT_EFFECTS, levelParams, cloneMap, isPacmanWalkable, portalDestination
 } from '../src/config.js';
 import { Pacman, Ghost, tileOf, opposite, interpolate, TURN_TOLERANCE, TURN_BUFFER } from '../src/entities.js';
 
@@ -294,6 +294,26 @@ test('eaten ghosts return to the house and revive', () => {
   assert.ok(revived, 'Blinky came back to life within 30 seconds');
 });
 
+test('a ghost revived in front of the house takes an open way, never the wall above the door', () => {
+  for (const index of PHASES.keys()) {
+    for (const def of GHOST_DEFS) {
+      for (const from of [-3, 3]) { // eyes coming from either side of the door
+        const g = makeGame(index);
+        const ghost = new Ghost(g, def, 0);
+        const { col, row } = SPAWN.ghostExit;
+        Object.assign(ghost, { state: 'EATEN', x: (col + from + 0.5) * TILE_SIZE, y: (row + 0.5) * TILE_SIZE, dir: from < 0 ? DIRS.RIGHT : DIRS.LEFT });
+        for (let i = 0; i < 300 && ghost.state === 'EATEN'; i++) ghost.step();
+        assert.equal(ghost.state, 'CHASE', `stage ${index + 1}: ${def.name} revives`);
+        for (let i = 0; i < 120; i++) {
+          ghost.step();
+          const [c, r] = [tileOf(ghost.x), tileOf(ghost.y)];
+          assert.ok(!isSolid(g.map[r]?.[c]), `stage ${index + 1}: ${def.name} inside a wall at (${c},${r})`);
+        }
+      }
+    }
+  }
+});
+
 test('Harmful states: only chasing or house-exiting ghosts can hurt Pac-Man', () => {
   const g = makeGame(0);
   const ghost = g.ghosts[0];
@@ -442,6 +462,34 @@ function interpolateGap(e) {
   if (dx > TILE_SIZE * 1.5 || dy > TILE_SIZE * 1.5) return 0;
   return Math.max(dx, dy);
 }
+
+test('at Endless top speed, with the speed power, nobody leaves the corridors and every turn is still taken', () => {
+  for (const index of PHASES.keys()) {
+    const g = makeGame(index, { seed: 7, level: 200 });
+    g.pacman.speed = g.pacman.baseSpeed * FRUIT_EFFECTS.speed.factor;
+    assert.ok(g.pacman.speed < TURN_TOLERANCE * 2, 'a turn window can never be stepped over');
+    const rand = rng(31);
+    const inside = (e, who, step) => {
+      const [c, r] = [tileOf(e.x), tileOf(e.y)];
+      if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+      assert.ok(!isSolid(g.map[r][c]), `stage ${index + 1}: ${who} inside a wall at (${c},${r}) on step ${step}`);
+    };
+    let revived = 0;
+    for (let i = 0; i < 60 * 60; i++) {
+      if (i % 7 === 0) g.pacman.setDirection(DIR_LIST[Math.floor(rand() * 4)]);
+      g.pacman.step();
+      inside(g.pacman, 'Pac-Man', i);
+      for (const gh of g.ghosts) {
+        if (i % 600 === 599 && gh.state === 'CHASE') gh.state = 'EATEN'; // eyes are the fastest thing on the board
+        const { state } = gh;
+        gh.step();
+        inside(gh, gh.name, i);
+        if (state === 'EATEN' && gh.state === 'CHASE') revived++;
+      }
+    }
+    assert.ok(revived >= 12, `stage ${index + 1}: eaten ghosts still find the house (${revived})`);
+  }
+});
 
 test('Pac-Man cannot turn off the board while crossing a side tunnel', () => {
   for (let i = 0; i < PHASES.length; i++) {

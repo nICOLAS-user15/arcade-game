@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Endless no longer feels like going back to stage 1. After the last stage the game never slows down, every level
+  is faster and harder than the one before (it used to change only every five), and Easy and Normal drift towards Hard.
+- Endless brings the mazes back in another order, starting with an advanced one, with new colors on every lap.
+- Stages 2 and 3: a ghost that comes back to life at the house no longer dips into the wall above the door.
+- An Endless run saved before this version keeps its score, level and lives; if its maze changed, that level starts over.
+
 ## 2.5.0
 
 - Stages 2 to 5 have new mazes. Before, the five mazes were 86% to 99% identical.

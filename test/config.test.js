@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   PHASES, PHASE_COUNT, COLS, ROWS, TILE, SPAWN, DIFFICULTIES, GHOST_DEFS,
-  MIN_FRIGHT, FRUIT_EFFECTS, levelParams, phaseForLevel, loopForLevel, countPellets, isPacmanWalkable, portalDestination
+  MIN_FRIGHT, ENDLESS_SPEED_UP, difficultyFor, FRUIT_EFFECTS, levelParams, phaseForLevel, stageIndexForLevel, loopForLevel, countPellets, isPacmanWalkable, portalDestination
 } from '../src/config.js';
 
 const VALID_TILES = new Set(Object.values(TILE));
@@ -114,8 +114,8 @@ test('stages get progressively harder', () => {
 test('level numbers map onto stages and loops', () => {
   assert.equal(phaseForLevel(1).id, PHASES[0].id);
   assert.equal(phaseForLevel(5).id, PHASES[4].id);
-  assert.equal(phaseForLevel(6).id, PHASES[0].id);
-  assert.equal(phaseForLevel(11).id, PHASES[0].id);
+  assert.equal(phaseForLevel(6).id, PHASES[3].id);
+  assert.equal(phaseForLevel(11).id, PHASES[3].id);
   assert.equal(loopForLevel(5), 0);
   assert.equal(loopForLevel(6), 1);
   assert.equal(loopForLevel(16), 3);
@@ -152,7 +152,6 @@ test('level 1 on Normal reproduces the stage values untouched', () => {
 });
 
 test('Endless: every lap is harder but stays bounded and playable', () => {
-  const rampMax = 1.25;
   for (const d of Object.values(DIFFICULTIES)) {
     let prev = levelParams(1, d);
     for (let level = 2; level <= 80; level++) {
@@ -160,14 +159,14 @@ test('Endless: every lap is harder but stays bounded and playable', () => {
       const same = (level - 1) % PHASE_COUNT === 0 ? null : prev; // compare within a lap only
       if (same) assert.ok(cur.ghostSpeed >= same.ghostSpeed, `level ${level}: ghosts never slow down within a lap`);
       assert.ok(cur.frightenedDuration >= MIN_FRIGHT, 'power-ups never disappear');
-      assert.ok(cur.ghostSpeed <= PHASES[4].ghostSpeed * d.ghostSpeed * rampMax + 0.01, 'ghost speed is capped');
+      assert.ok(cur.pacmanSpeed <= PHASES[4].pacmanSpeed * ENDLESS_SPEED_UP, 'the speed-up is capped');
       assert.ok(cur.ghostReleases.every((t) => t >= 0 && Number.isFinite(t)));
       prev = cur;
     }
     // Same stage, later lap: strictly tougher
     assert.ok(levelParams(11, d).ghostSpeed > levelParams(1, d).ghostSpeed);
     assert.ok(levelParams(11, d).frightenedDuration < levelParams(1, d).frightenedDuration);
-    assert.equal(levelParams(6, d).fruitPoints, PHASES[0].fruit.points * 2);
+    assert.equal(levelParams(6, d).fruitPoints, phaseForLevel(6).fruit.points * 2);
   }
 });
 
@@ -216,6 +215,43 @@ test('scatter/chase waves: arcade schedule, shorter on harder difficulties and l
   assert.ok(scatter('easy') > scatter('normal') && scatter('normal') > scatter('hard') && scatter('hard') > scatter('hardcore'));
   assert.ok(scatter('normal', 6) < scatter('normal', 1), 'Endless laps shorten the breaks');
   assert.ok(scatter('hardcore', 80) > 0, 'never disappears entirely');
+});
+
+test('Endless speeds up from the last stage on: no level is slower, and each one is really harder', () => {
+  for (const d of [...Object.values(DIFFICULTIES), difficultyFor({ difficulty: 'custom', customSpeed: 70 })]) {
+    for (let level = PHASE_COUNT + 1; level <= 30; level++) {
+      const [prev, cur] = [levelParams(level - 1, d), levelParams(level, d)];
+      const where = `${d.id} level ${level}`;
+      assert.ok(cur.pacmanSpeed > prev.pacmanSpeed, `${where}: Pac-Man`);
+      assert.ok(cur.ghostSpeed > prev.ghostSpeed, `${where}: ghosts`);
+      assert.ok(cur.frightenedDuration < prev.frightenedDuration, `${where}: power-up`);
+      assert.ok(cur.waves[0][0] < prev.waves[0][0], `${where}: scatter`);
+    }
+  }
+});
+
+test('Endless on Easy catches up with the last stage of Normal, but presets never swap places', () => {
+  const [easy, normal] = [levelParams(12, DIFFICULTIES.easy), levelParams(PHASE_COUNT, DIFFICULTIES.normal)];
+  assert.ok(easy.ghostSpeed / easy.pacmanSpeed > normal.ghostSpeed / normal.pacmanSpeed);
+  assert.ok(easy.frightenedDuration < normal.frightenedDuration);
+  const order = ['easy', 'normal', 'hard', 'hardcore'];
+  for (let level = 1; level <= 100; level++) {
+    for (let i = 1; i < order.length; i++) {
+      const [a, b] = [levelParams(level, DIFFICULTIES[order[i - 1]]), levelParams(level, DIFFICULTIES[order[i]])];
+      const where = `level ${level}: ${order[i - 1]} vs ${order[i]}`;
+      assert.ok(a.ghostSpeed <= b.ghostSpeed && a.frightenedDuration >= b.frightenedDuration && a.waves[0][0] >= b.waves[0][0], where);
+    }
+  }
+});
+
+test('Endless mazes: all five on every lap, an advanced one first, never the same twice in a row', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map(stageIndexForLevel), [0, 1, 2, 3, 4], 'the campaign keeps its order');
+  assert.ok(stageIndexForLevel(6) >= 2);
+  for (let lap = 1; lap < 5; lap++) {
+    const levels = [1, 2, 3, 4, 5].map((n) => lap * PHASE_COUNT + n);
+    assert.equal(new Set(levels.map(stageIndexForLevel)).size, PHASE_COUNT);
+    for (const n of levels) assert.notEqual(stageIndexForLevel(n), stageIndexForLevel(n - 1), `level ${n}`);
+  }
 });
 
 test('Endless never gets easier than the last stage: ghost pressure stays at least at stage 5', () => {

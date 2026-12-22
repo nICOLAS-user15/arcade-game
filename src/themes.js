@@ -1,7 +1,8 @@
 /**
  * Visual themes. A theme restyles the maze (how walls are drawn plus one look per stage),
  * the sprites, the menu background, the cutscenes and, through html[data-theme], the CSS interface.
- * Colorful themes keep each stage's hue (blue, green, red, gold, violet) so the stage names fit;
+ * Colorful themes keep each stage's hue (blue, green, red, gold, violet) so the stage names fit, until
+ * Endless repaints them on every lap;
  * the monochrome Minimal theme changes the wall texture per stage instead.
  * DOM-free so it can be unit-tested in Node.
  */
@@ -137,9 +138,25 @@ export function getTheme(id) {
   return Object.prototype.hasOwnProperty.call(THEMES, id) ? THEMES[id] : THEMES[DEFAULT_THEME];
 }
 
-/** Colors of one stage in one theme, with the derived glow used by the HUD and the board border. */
-export function stageLook(theme, stageIndex) {
-  const s = theme.stages[stageIndex % theme.stages.length];
+/** Hue turn per Endless lap: far enough for new colors, and no lap repeats another's before the 73rd. */
+const LAP_HUE = 65;
+/** Monochrome themes change the wall texture instead (3: never the same texture on two levels in a row). */
+const LAP_PATTERN = 3;
+
+/**
+ * Colors of one stage in one theme, with the derived glow used by the HUD and the board border.
+ * Every Endless lap (`lap` > 0) repaints the stages, so a maze never comes back looking the same.
+ */
+export function stageLook(theme, stageIndex, lap = 0) {
+  const { stages } = theme;
+  const s = { ...stages[stageIndex % stages.length] };
+  if (lap > 0) {
+    for (const key of ['wall', 'core', 'bg']) if (s[key]) s[key] = turnHue(s[key], LAP_HUE * lap);
+    // The same lightness looks much darker in blue: never dimmer than the darkest stage of the theme
+    const dimmest = Math.min(...stages.map((stage) => relativeLuminance(stage.wall)));
+    while (relativeLuminance(s.wall) < dimmest) s.wall = shade(s.wall, 0.05);
+    if (s.pattern) s.pattern = stages[(stageIndex + LAP_PATTERN * lap) % stages.length].pattern;
+  }
   return { ...s, glow: rgba(s.wall, 0.5) };
 }
 
@@ -158,6 +175,32 @@ const JP_FONTS = '"Hiragino Sans", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sa
 export function rgba(hex, alpha) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/** WCAG relative luminance of a #rrggbb color (0 = black, 1 = white). */
+export function relativeLuminance(hex) {
+  const n = parseInt(hex.slice(1, 7), 16);
+  const lin = (v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+}
+
+/** Turns the hue of a #rrggbb color, keeping its saturation and lightness; grays stay as they are. */
+export function turnHue(hex, degrees) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const max = Math.max(r, g, b);
+  const range = max - Math.min(r, g, b);
+  if (!range) return hex;
+  const sextant = max === r ? (g - b) / range : max === g ? 2 + (b - r) / range : 4 + (r - g) / range;
+  const hue = (((sextant * 60 + degrees) % 360) + 360) % 360;
+  const channel = (offset) => {
+    const k = (offset + hue / 60) % 6;
+    return Math.round(max - range * Math.max(0, Math.min(k, 4 - k, 1)));
+  };
+  return `#${((1 << 24) | (channel(5) << 16) | (channel(3) << 8) | channel(1)).toString(16).slice(1)}`;
 }
 
 /** Lightens (amount > 0) or darkens (amount < 0) a #rrggbb color. */
