@@ -29,7 +29,7 @@ The on-screen D-pad starts off on computers without a touch screen; turn it on i
 
 ## Run locally
 
-Requires Node.js 20+. No dependencies.
+Requires Node.js 22+. No dependencies.
 
 ```bash
 npm start            # http://localhost:8080

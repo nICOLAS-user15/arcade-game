@@ -1,6 +1,6 @@
 {
   "name": "pacman-arcade",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "A Pac-Man tribute built with HTML5 Canvas and vanilla JavaScript: 5 stages, 4 themes, 4 difficulties plus a custom one, endless mode, in English, Portuguese, French, Spanish and Japanese.",
   "type": "module",
   "main": "index.html",
@@ -12,7 +12,7 @@
     "icons": "node scripts/make-icons.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "keywords": [
     "javascript",
